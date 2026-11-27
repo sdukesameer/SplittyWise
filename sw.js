@@ -4,7 +4,7 @@
 //  Bump CACHE when shipping, so the old shell is thrown away.
 // ---------------------------------------------------------------------------
 
-const CACHE = 'splittywise-v29';
+const CACHE = 'splittywise-v30';
 
 const SHELL = [
   './',
@@ -38,6 +38,7 @@ const SHELL = [
   './js/insights.js',
   './js/search.js',
   './js/realtime.js',
+  './js/push.js',
   './js/pwa.js',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -88,6 +89,10 @@ self.addEventListener('fetch', function (event) {
   // always be live; the CDNs manage their own HTTP caching.
   if (url.origin !== self.location.origin) return;
 
+  // Functions answer live questions — whether push is set up, for one — and
+  // a cached answer from before it was configured would stick.
+  if (url.pathname.indexOf('/.netlify/') === 0) return;
+
   // Navigations: try the network so a deploy lands, fall back to the cached
   // shell so the app still opens with no signal.
   if (req.mode === 'navigate') {
@@ -119,6 +124,50 @@ self.addEventListener('fetch', function (event) {
         return res;
       }).catch(function () { return hit; });
       return hit || live;
+    })
+  );
+});
+
+// ---------------------------------------------------------------------------
+//  Phone notifications (Web Push) — see js/push.js and README 4.11
+//
+//  The server sends { title, body, url, tag }. A push must always show a
+//  notification: browsers revoke the permission of a site whose pushes
+//  arrive silently.
+// ---------------------------------------------------------------------------
+
+self.addEventListener('push', function (event) {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  event.waitUntil(self.registration.showNotification(data.title || 'SplittyWise', {
+    body: data.body || '',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: data.tag || 'splittywise',
+    data: { url: data.url || '/#/activity' },
+  }));
+});
+
+// Tapping one opens the app at the expense, group or Activity it is about —
+// reusing an open window rather than stacking up a new one each time.
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || '/#/activity',
+    self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (all) {
+      // Not the admin console: that is a different app on the same origin.
+      const app = all.filter(function (c) {
+        return new URL(c.url).pathname.indexOf('/admin') !== 0;
+      })[0];
+      if (!app) return self.clients.openWindow(url);
+      return app.focus().then(function () {
+        if ('navigate' in app) return app.navigate(url).catch(function () {});
+      });
     })
   );
 });

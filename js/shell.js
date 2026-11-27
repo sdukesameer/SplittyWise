@@ -781,6 +781,7 @@ window.SW = window.SW || {};
     }).join('');
 
     renderEmailSwitch();
+    if (SW.push) SW.push.render();
 
     document.getElementById('form-prefs').innerHTML = FORM_ROWS.map(function (k) {
       const on = SW.formShows(k.key);
@@ -905,6 +906,9 @@ window.SW = window.SW || {};
 
   document.getElementById('app-logout').addEventListener('click', async function () {
     SW.busy(this, true);
+    // While still signed in — removing the device needs the session. The
+    // next person on this phone must not get this account's notifications.
+    if (SW.push) await SW.push.forget();
     const { error } = await db.auth.signOut();
     SW.busy(this, false);
     if (error) return SW.toast(error.message, 'error');
@@ -988,6 +992,9 @@ window.SW = window.SW || {};
   SW.onSignedIn = async function () {
     renderAccount();
     refreshUnread();
+    // Not awaited: tying this phone to whoever just signed in is a network
+    // call that nothing on screen depends on.
+    if (SW.push) SW.push.sync();
 
     // Your own photo needs nothing but your profile, which is already
     // loaded — so it does not have to wait behind the cache read, the

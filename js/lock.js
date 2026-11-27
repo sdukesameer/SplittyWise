@@ -148,6 +148,7 @@ window.SW = window.SW || {};
         // The escape hatch. Without it a lost credential would mean a
         // permanently unreachable ledger.
         SW.disableLock();
+        if (SW.push) await SW.push.forget();
         await SW.db.auth.signOut();
         window.location.reload();
       });

@@ -13,7 +13,7 @@
 with expected_tables(name) as (
   values ('profiles'),('friendships'),('groups'),('group_members'),('expenses'),
          ('expense_splits'),('expense_payers'),('expense_comments'),
-         ('settlements'),('notifications'),('invites'),('recurring_expenses'),
+         ('settlements'),('notifications'),('push_subscriptions'),('invites'),('recurring_expenses'),
          ('user_categories'),('nicknames'),('split_presets'),('expense_history'),
          -- Administration
          ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit'),
@@ -46,7 +46,7 @@ present as (
   select
     'every expected table exists' as check,
     case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
-    coalesce(string_agg(e.name, ', '), 'all 21 present') as detail
+    coalesce(string_agg(e.name, ', '), 'all 22 present') as detail
   from expected_tables e
   where not exists (
     select 1 from pg_tables t

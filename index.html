@@ -595,6 +595,23 @@
         <div id="notify-prefs"></div>
         <div class="switch-row">
           <span class="grow">
+            <span class="set-title">Notifications on this phone</span>
+            <span class="set-sub" id="push-notify-sub">Off on this device</span>
+          </span>
+          <button type="button" class="switch" id="push-switch" role="switch"
+                  aria-checked="false" aria-label="Phone notifications"></button>
+        </div>
+        <button class="set-row" id="row-push-test" hidden>
+          <span class="grow">
+            <span class="set-title">Send me a test notification</span>
+            <span class="set-sub">Your own actions never notify you, so adding
+              an expense yourself is not a test.</span>
+          </span>
+          <span class="spinner"></span>
+          <svg class="chev" width="18" height="18" aria-hidden="true"><use href="#ic-chev"/></svg>
+        </button>
+        <div class="switch-row">
+          <span class="grow">
             <span class="set-title">Email me the important ones</span>
             <span class="set-sub" id="email-notify-sub">Off</span>
           </span>
@@ -1169,6 +1186,7 @@
 <script src="js/insights.js"></script>
 <script src="js/search.js"></script>
 <script src="js/realtime.js"></script>
+<script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>
 </html>

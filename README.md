@@ -148,7 +148,7 @@ real users with real tokens, so RLS applies and triggers fire. It creates its
 own throwaway accounts on `example.com` and removes them afterwards. 73
 checks across every module.
 
-Twenty suites, no database and no browser needed:
+Twenty-one suites, no database and no browser needed:
 
 | Suite | Covers |
 |---|---|
@@ -160,6 +160,7 @@ Twenty suites, no database and no browser needed:
 | `scan.test.js` | Receipt parsing from realistic OCR output — including a real Blinkit screenshot where every ₹ was read as a "2" — and itemised splits |
 | `scanfn.test.mjs` | The receipt reader function, actually called: a retired model name is not a dead end, quota and a bad key fall back rather than stranding the scan, and rupees land as integer paise |
 | `notifymail.test.mjs` | The email webhook, actually called: a repeat of the last mail is dropped while anything else gets through, one webhook delivered twice sends once, a refused send puts its claim back, and nothing reaches somebody who did not opt in |
+| `notifypush.test.mjs` | Phone notifications: what is sent decrypts on a simulated phone, the VAPID signature verifies, a webhook delivered twice buzzes once, dead devices are removed, muted types and your own actions send nothing |
 | `insights.test.js` | Categories, monthly buckets, search, and CSV including formula-injection guarding |
 | `splitmodes.test.js` | All five split modes, checked against the reference app's own on-screen numbers |
 | `payers.test.js` | Multiple payers: one payer still behaves identically, and several net into the fewest transfers |
@@ -174,7 +175,7 @@ Twenty suites, no database and no browser needed:
 | `charthover.js` (in `wiring`) | That both pages share one hover helper, that it uses pointer events so a tap works, and that the hit areas are focusable |
 | `wiring.test.js` | That the app is actually connected: every RPC exists with the arguments passed, every column selected exists, every button has a handler, every screen can render, every CSS token is defined at the base, the accessibility floor holds, the offline shell is complete, and nothing is labelled as destructive without something behind it |
 
-The whole database is one file: `supabase/schema.sql` — 21 tables, 57
+The whole database is one file: `supabase/schema.sql` — 22 tables, 58
 row-level-security policies, 9 private RLS helpers, 8 triggers and 27
 indexes, about 2,400 lines. It is written to be re-run: applying it twice is
 the same as applying it once.
@@ -288,7 +289,7 @@ select table_name from information_schema.tables
 where table_schema = 'public' order by table_name;
 ```
 
-Expect exactly these twenty-one:
+Expect exactly these twenty-two:
 
 ```
 allowed_emails        groups
@@ -296,11 +297,11 @@ admin_audit           invites
 app_settings          nicknames
 banned_emails         notifications
 error_reports         profiles
-expense_comments      recurring_expenses
-expense_history       settlements
-expense_payers        split_presets
-expense_splits        user_categories
-expenses
+expense_comments      push_subscriptions
+expense_history       recurring_expenses
+expense_payers        settlements
+expense_splits        split_presets
+expenses              user_categories
 friendships
 group_members
 ```
@@ -832,6 +833,84 @@ outside any group — telling somebody who owed ₹208 that they were square.
 `./scripts/db nets` now compares both implementations, person by person, and
 checks that everybody's positions cancel out.
 
+### 4.11 Phone notifications (optional, free)
+
+A buzz on the lock screen when somebody adds an expense with you in it,
+records a payment, nudges you — anything the bell would show. Uses **Web
+Push**, so there is no app store and no paid service; the browser makers run
+the delivery.
+
+| Device | Works when |
+|---|---|
+| Android | Chrome, Edge or Samsung Internet. Installed or not |
+| iPhone / iPad | iOS **16.4 or later**, and only once SplittyWise is **added to the Home Screen** and opened from that icon ([section 8](#8-install-on-iphone-and-android)). Safari in a tab cannot receive push at all — the switch says so rather than failing |
+| Desktop | Chrome, Edge, Firefox, Safari |
+
+**Do this after 4.7** — it reuses `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+and `WEBHOOK_SECRET` from there. Email itself does not need to be set up.
+
+**1. Make a key pair, once:**
+
+```bash
+node scripts/vapid-keys.mjs
+```
+
+Keys from `npx web-push generate-vapid-keys` are the same format and work
+too. Generate them **once**: a new pair orphans every device already
+subscribed, and each person would have to switch notifications off and on.
+
+**2. Set the variables** in Netlify, then redeploy:
+
+| Variable | Value |
+|---|---|
+| `VAPID_PUBLIC_KEY` | From step 1. Public by design — the app fetches it from `/.netlify/functions/notify-push` |
+| `VAPID_PRIVATE_KEY` | From step 1. **Secret** |
+| `VAPID_SUBJECT` | *Optional.* `mailto:you@example.com` or your site's `https://` address. Defaults to the site's address. Apple refuses anything else |
+
+**3. Point Supabase at it.** A second webhook beside the email one —
+**Database → Webhooks → Create a new hook**:
+
+- Name: `push-notifications`
+- Table: `notifications`, events: **Insert** only (same reason as 4.7)
+- Type: **HTTP Request**, method **POST**
+- URL: `https://your-site.netlify.app/.netlify/functions/notify-push`
+- HTTP Headers: `x-webhook-secret` with the value of `WEBHOOK_SECRET`
+
+**4. Turn it on, on each phone:** **Account → Notifications → Notifications
+on this phone**, and allow the prompt. It is per device: switching it on on
+your phone does nothing for your laptop.
+
+**5. Prove it** with **Send me a test notification**, which appears once the
+switch is on. As with email, your own actions never notify you, so adding an
+expense yourself is not a test.
+
+How it behaves:
+
+- **Everything the bell shows**, not only the "important" ones email sends —
+  a push is the bell on the lock screen. The per-type switches under
+  **Account → Notifications** mute push, email and the bell together.
+- **Each notification buzzes once.** `notifications.pushed_at` is claimed
+  before sending, so a webhook delivered twice cannot send twice, and is put
+  back if no device received it. Like `emailed_at`, the client cannot write
+  it.
+- **Devices clean themselves up.** When a push service answers 404 or 410 —
+  the app was removed, or permission revoked — that row in
+  `push_subscriptions` is deleted. At most ten devices are kept per person.
+- **Signing out unregisters the phone**, so the next person to sign in on it
+  never sees your notifications; signing in re-registers it to them if they
+  switch it on.
+- **No dependency.** The protocol (VAPID, RFC 8292; payload encryption, RFC
+  8291) is written out with `node:crypto` in `netlify/lib/webpush.mjs`, so
+  the site keeps having no `package.json`. `tests/notifypush.test.mjs`
+  decrypts its output the way a phone does and verifies the signature.
+- **Nothing until configured.** Without the VAPID keys the function returns
+  204, and the switch says the site is not set up yet.
+
+Not arriving? **Netlify → Logs → Functions → notify-push**: a push service
+refusing the message comes back as a 502 with its reason. On iPhone, check
+**Settings → Notifications → SplittyWise** too — iOS can turn it off
+per app.
+
 ---
 
 ## 5. Run it locally
@@ -1154,12 +1233,13 @@ js/theme.js             applies the saved theme before first paint
 manifest.json           web app manifest
 sw.js                   service worker: app shell cache, offline fallback
 supabase/rls-audit.sql  security and ledger-integrity audit
-tests/                  seventeen suites, no database or browser needed
+tests/                  twenty-one suites, no database or browser needed
 icons/                  app icon: SVG source + 5 rendered PNG sizes
 supabase/schema.sql     tables, RLS policies, RPCs, triggers, storage
 netlify.toml            publish settings, redirects, security headers
-netlify/functions/      optional email notifications (4.7), the admin API
-                        (12), the signup gate, and the receipt reader (4.9)
+netlify/functions/      optional email (4.7) and phone (4.11) notifications,
+                        the admin API (12), the signup gate, and the receipt
+                        reader (4.9)
 ```
 
 ### The database

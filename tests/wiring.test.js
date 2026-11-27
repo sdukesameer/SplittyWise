@@ -794,7 +794,7 @@ const suites = fs.readdirSync('tests')
   .filter(f => f.endsWith('.test.js') || f.endsWith('.test.mjs')).length;
 const words = ['zero','one','two','three','four','five','six','seven','eight',
   'nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen',
-  'seventeen','eighteen','nineteen','twenty'];
+  'seventeen','eighteen','nineteen','twenty','twenty-one','twenty-two','twenty-three'];
 check('the suite count in the README is right (' + suites + ')',
   readme.toLowerCase().includes(words[suites] + ' suites'), words[suites] + ' suites');
 

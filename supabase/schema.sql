@@ -241,6 +241,20 @@ create table if not exists public.notifications (
   created_at  timestamptz not null default now()
 );
 
+-- One row per device that has phone notifications switched on (Web Push).
+-- The keys are the browser's public half of the encryption; the matching
+-- private half never leaves the phone. See README 4.11.
+create table if not exists public.push_subscriptions (
+  endpoint    text primary key,
+  user_id     uuid not null references public.profiles(id) on delete cascade,
+  p256dh      text not null,
+  auth        text not null,
+  ua          text not null default '',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists idx_push_subs_user on public.push_subscriptions(user_id);
+
 -- Columns added after the first release. Safe to re-run.
 alter table public.profiles       add column if not exists upi_id      text;
 alter table public.profiles       add column if not exists avatar_path text;
@@ -288,6 +302,11 @@ alter table public.profiles      add column if not exists last_email_at timestam
 -- before the mail is sent, and a claim that fails means somebody already
 -- sent it.
 alter table public.notifications add column if not exists emailed_at timestamptz;
+-- The same claim for phone notifications (netlify/functions/notify-push.mjs):
+-- set before sending so a webhook delivered twice buzzes once, and put back
+-- if no device received it. Covered by the is_read-only update grant below,
+-- so nobody can stamp their own rows to suppress them.
+alter table public.notifications add column if not exists pushed_at timestamptz;
 alter table public.groups        add column if not exists settle_up_on date;
 alter table public.groups        add column if not exists settle_up_day int;
 
@@ -494,6 +513,7 @@ alter table public.split_presets   enable row level security;
 alter table public.expense_history enable row level security;
 alter table public.settlements    enable row level security;
 alter table public.notifications  enable row level security;
+alter table public.push_subscriptions enable row level security;
 
 -- ---- profiles --------------------------------------------------------------
 drop policy if exists profiles_select on public.profiles;
@@ -789,6 +809,16 @@ grant update (is_read) on public.notifications to authenticated;
 drop policy if exists notifications_delete on public.notifications;
 create policy notifications_delete on public.notifications
   for delete to authenticated using (user_id = (select auth.uid()));
+
+-- ---- push_subscriptions ----------------------------------------------------
+-- You can see your own devices and nothing else. Writes go only through
+-- save_push_subscription() and remove_push_subscription(); the Netlify
+-- function reads every row with the service key, which bypasses RLS.
+drop policy if exists push_subscriptions_select on public.push_subscriptions;
+create policy push_subscriptions_select on public.push_subscriptions
+  for select to authenticated using (user_id = (select auth.uid()));
+
+revoke insert, update, delete on public.push_subscriptions from authenticated, anon;
 
 -- ============================================================================
 --  5. SIGNUP HOOK — mirror auth.users into profiles
@@ -2549,6 +2579,43 @@ returns void language sql security definer set search_path = public as $$
   where user_id = auth.uid() and is_read = false;
 $$;
 
+-- ---- phone notifications: registering a device ------------------------------
+-- The endpoint is the key. It is an unguessable URL the browser hands out
+-- per device, so whoever presents it is on that device — which is why a
+-- second person signing in on the same phone simply takes the row over,
+-- rather than both of them getting each other's notifications.
+create or replace function public.save_push_subscription(
+  p_endpoint text, p_p256dh text, p_auth text, p_ua text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if p_endpoint is null or p_endpoint !~ '^https://' or length(p_endpoint) > 1000
+     or coalesce(p_p256dh, '') = '' or length(p_p256dh) > 200
+     or coalesce(p_auth, '') = ''   or length(p_auth) > 100 then
+    raise exception 'That is not a valid push subscription';
+  end if;
+
+  insert into public.push_subscriptions (endpoint, user_id, p256dh, auth, ua)
+  values (p_endpoint, auth.uid(), p_p256dh, p_auth, left(coalesce(p_ua, ''), 200))
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh,
+        auth = excluded.auth, ua = excluded.ua, updated_at = now();
+
+  -- A browser that keeps rotating its subscription without the old one ever
+  -- being reported gone would otherwise grow this without bound.
+  delete from public.push_subscriptions
+  where user_id = auth.uid()
+    and endpoint not in (select endpoint from public.push_subscriptions
+                         where user_id = auth.uid()
+                         order by updated_at desc limit 10);
+end $$;
+
+create or replace function public.remove_push_subscription(p_endpoint text)
+returns void language sql security definer set search_path = public as $$
+  delete from public.push_subscriptions
+  where endpoint = p_endpoint and user_id = auth.uid();
+$$;
+
 -- ============================================================================
 --  11. STORAGE — avatars and group covers
 --
@@ -3693,6 +3760,8 @@ grant execute on function public.add_group_peer_as_friend(uuid, uuid)    to auth
 grant execute on function public.create_group(text, text, text)         to authenticated;
 grant execute on function public.add_group_member_by_email(uuid, text)  to authenticated;
 grant execute on function public.mark_all_notifications_read()          to authenticated;
+grant execute on function public.save_push_subscription(text, text, text, text) to authenticated;
+grant execute on function public.remove_push_subscription(text)         to authenticated;
 grant execute on function public.add_group_members(uuid, uuid[])        to authenticated;
 grant execute on function public.create_invite(uuid)                    to authenticated;
 grant execute on function public.redeem_invite(text)                    to authenticated;
