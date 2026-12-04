@@ -891,6 +891,20 @@ window.SW = window.SW || {};
             : 'pg_cron is not scheduling them. Reminders will still be raised ' +
               'when somebody opens the app — just later in the day. Re-apply ' +
               'schema.sql, and see README 4.8.') +
+        '</span></span></div>' +
+      '<div class="ad-item"><span class="ad-item-main">' +
+        '<span class="ad-item-title">Repeating expenses: ' +
+          (stats.recurring_scheduled ? 'every five minutes' : 'not scheduled') +
+          (stats.recurring_scheduled
+            ? ' <span class="ad-pill is-admin">on</span>'
+            : ' <span class="ad-pill is-banned">off</span>') +
+        '</span>' +
+        '<span class="ad-item-sub">' +
+          (stats.recurring_scheduled
+            ? 'Each rule posts at midnight on its day in this zone, and its ' +
+              'owner is notified.'
+            : 'They post only when their owner opens the app. Re-apply ' +
+              'schema.sql, and see README 4.8.') +
         '</span></span></div>';
 
     const box = $('ad-tz');

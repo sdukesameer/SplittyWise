@@ -1432,7 +1432,7 @@ check('a new amount rescales the stored shares, payers too',
 check('and a write RLS silently refused is reported, not toasted as done',
   (rec.match(/\.select\('id'\)/g) || []).length >= 3 && /notYours\(rule\)/.test(rec));
 check('only the creator gets the controls',
-  /r\.created_by === me/.test(rec) && /created_by'\)/.test(rec));
+  /r\.created_by === me/.test(rec) && /'split_mode, created_by[,']/.test(rec));
 check('who is in the split can be changed, equally or by exact amounts',
   /data-rec-toggle=/.test(rec) && /data-rec-exact=/.test(rec) && /data-rec-mode=/.test(rec) &&
   /patch\.splits = SW\.splitsPayload\(byUser\)/.test(rec) &&
@@ -1459,6 +1459,50 @@ check('start and end of the month are the 1st and the 31st',
   /Math\.min\(want, daysIn\)/.test(js['js/balances.js']));
 check('the add form offers start and end of the month',
   /'monthly:start'/.test(js['js/expense.js']) && /'monthly:end'/.test(js['js/expense.js']));
+
+console.log('\n--- repeating expenses post themselves ---');
+const postFn = (noSqlComments(schema).match(
+  /create or replace function sw\.post_due_recurring[\s\S]*?\nend \$\$;/) || [''])[0];
+check('pg_cron posts them, every five minutes, for everybody',
+  /cron\.schedule\('splittywise-recurring', '\*\/5 \* \* \* \*',\s*'select public\.cron_recurring\(\)'\)/.test(schema) &&
+  /create or replace function public\.cron_recurring\(\)[\s\S]{0,200}sw\.post_due_recurring\(null\)/.test(schema));
+check('and the launch path is the same work, for the caller alone',
+  /create or replace function public\.run_due_recurring\(\)[\s\S]{0,300}return sw\.post_due_recurring\(me\);/.test(schema) &&
+  /grant execute on function public\.run_due_recurring\(\)/.test(schema));
+// The database is UTC: until 05:30 in India it is still yesterday there,
+// which is what held a rule due on the 30th until 05:30 on the 30th.
+check('"today" is the local date, never the database\'s UTC one',
+  /today\s+date := sw\.local_today\(\);/.test(postFn) &&
+  /next_run <= today/.test(postFn) && !/current_date/.test(postFn) &&
+  /now\(\) at time zone coalesce/.test(schema));
+check('a cron job with no user posts each rule as its owner',
+  /set_config\('request\.jwt\.claims',\s*json_build_object\('sub', r\.created_by/.test(postFn) &&
+  /set_config\('request\.jwt\.claim\.sub', r\.created_by::text, true\)/.test(postFn));
+check('cron and a launch at the same moment cannot post a rule twice',
+  /for update skip locked/.test(postFn));
+check('one rule failing does not stop the rest, and says why once',
+  /exception when others then/.test(postFn) &&
+  /update public\.recurring_expenses set last_error = err/.test(postFn) &&
+  /if r\.last_error is distinct from err then/.test(postFn) &&
+  /add column if not exists last_error text/.test(schema));
+check('its owner is told, unread, so the phone and email act on it',
+  /delete from public\.notifications\s*where expense_id = eid and user_id = r\.created_by and type = 'expense_added'/.test(postFn) &&
+  /'recurring_posted'/.test(postFn) && !/is_read/.test(postFn));
+check('the job that posts for everybody is granted to nobody',
+  !/grant execute on function public\.cron_recurring/.test(schema) &&
+  !/grant execute on function sw\.post_due_recurring/.test(schema));
+check('and the attack suite tries both doors',
+  /the repeating-expense job is out of a user/.test(attackSql) &&
+  /posting everybody''s repeating expenses is out of reach/.test(attackSql));
+check('both new types can be switched off, and have an icon',
+  /key: 'recurring_posted'/.test(js['js/shell.js']) && /key: 'recurring_failed'/.test(js['js/shell.js']) &&
+  /recurring_posted: '🔁'/.test(js['js/shell.js']) && /recurring_failed: '⚠️'/.test(js['js/shell.js']));
+check('both are worth an email, and a failure links to the rules',
+  /'recurring_posted',/.test(fs.readFileSync('netlify/functions/notify-email.mjs', 'utf8')) &&
+  /row\.type === 'recurring_failed' \? '\/#\/recurring'/.test(fs.readFileSync('netlify/functions/notify-email.mjs', 'utf8')) &&
+  /row\.type === 'recurring_failed' \? '\/#\/recurring'/.test(fs.readFileSync('netlify/functions/notify-push.mjs', 'utf8')));
+check('the reason a rule failed is shown, and cleared by an edit',
+  /last_error'\)/.test(rec) && /r\.last_error \?/.test(rec) && /last_error: null,/.test(rec));
 
 console.log('\n--- the amount field ---');
 check('the add form asks what it was for before how much',
@@ -1691,7 +1735,7 @@ check('the direction is read from the reader\'s side, not the verb',
 check('and an undone payment, which does not say whose, is left uncoloured',
   /row\.type === 'settlement' \? \(out \? 'owe' : 'good'\) : null/.test(notifyFn));
 check('a summary is laid out as rows, not one run-together paragraph',
-  /const LISTED = new Set\(\['settle_reminder', 'month_summary'\]\)/.test(notifyFn));
+  /const LISTED = new Set\(\['settle_reminder', 'month_summary'[,\]]/.test(notifyFn));
 check('the button says what it does',
   /month_summary: 'Review your spending'/.test(notifyFn));
 

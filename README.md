@@ -121,6 +121,9 @@ A repeating expense whose title names a month carries the month with it:
 the month word changes. The year follows when December rolls into January.
 A title with no month in it is left exactly as written.
 
+Repeating expenses post themselves at midnight on their day, without the
+app being opened, and tell whoever set them up — see section 4.8.
+
 A monthly expense can repeat on its own date, at the start of every month,
 or at the end of every month — the last day, whatever it is: rent started
 with "end of month" on 30 August posts on 30 September, 31 October and 28
@@ -765,6 +768,34 @@ device, and a reminder at midnight has no device to ask, so there are two
 implementations of one sum. `./scripts/db nets` compares them member by
 member on the real ledger, because an email that disagrees with the app is
 worse than no email.
+
+#### Repeating expenses post themselves at midnight
+
+A second job, `splittywise-recurring`, runs **every five minutes** and posts
+every rule that has come due — on its day, at local midnight, with nobody's
+phone open. Every five minutes rather than hourly because `pg_cron` keeps its
+schedule in UTC, and an hourly job lands at half past the hour in India; every
+five minutes lands on midnight itself. Each run is one indexed lookup and does
+nothing when nothing is due.
+
+"Due" means the **local** date in the same configured timezone. The database
+is UTC, where it is still yesterday until 05:30 in India, so comparing against
+`current_date` held a rule due on the 30th until 05:30 on the 30th.
+
+Each rule posts **as whoever set it up**, exactly as if they had added it, and
+they get a notification saying so — `Added for you: "Rent December"`, with the
+amount, their share and the next date. It arrives unread, so it reaches the
+bell, the phone and (if switched on) email. Both new kinds can be muted under
+Account → Notifications.
+
+A rule that cannot post — somebody on it has left the group, say — is rolled
+back on its own, keeps the reason on the rule (shown on its row), and tells its
+owner **once**. Every other rule still posts. It is tried again on every run,
+and an edit to the rule clears the reason.
+
+The app still calls `run_due_recurring()` at launch, for the caller's own rules
+only, so a project without `pg_cron` keeps working; the console shows whether
+the job is registered.
 
 ### 4.9 Reading receipts
 

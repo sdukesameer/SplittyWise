@@ -1623,77 +1623,204 @@ begin
          + (least(coalesce(p_day, extract(day from p_from)::int), days_in) - 1);
 end $$;
 
--- Post every rule of MINE that has come due, then advance it. Called from the
--- app at launch, which means recurring expenses work with no scheduler at
--- all; scoped to the caller's own rules so opening the app cannot trigger
--- anybody else's. Idempotent: next_run only ever moves forward.
+-- ---------------------------------------------------------------------------
+--  Posting what has come due
+--
+--  One function, called two ways — the same pattern as the reminders:
+--
+--    cron_recurring(), by pg_cron every five minutes, for everybody. This is
+--    what posts a rule at midnight on its day with nobody's phone open.
+--    Before it, a rule posted only when its owner next opened the app.
+--
+--    run_due_recurring(), at app launch, for the caller alone — so a project
+--    without pg_cron still works, and nothing waits on the next cron tick.
+--
+--  "Today" is the local date (app_settings.timezone). The database runs on
+--  UTC, where it is still yesterday until 05:30 in India: comparing against
+--  current_date held a rule due on the 30th until 05:30 on the 30th, however
+--  early the app was opened.
+--
+--  Each due rule is posted as whoever set it up. create_expense() takes its
+--  author from auth.uid(), and a cron job has no user, so for the cron path
+--  the request's claims name the rule's owner while that rule is posted.
+--
+--  Each rule is its own subtransaction. One that fails — somebody on it has
+--  left the group since — is rolled back alone, keeps the reason on the rule,
+--  and tells its owner once; every other rule still posts. Before this one
+--  bad rule raised out of the loop and nothing posted for that person at all.
+--
+--  Rules are locked as they are taken (skip locked), so the cron job and a
+--  launch in the same moment cannot post one rule twice. Idempotent besides:
+--  next_run only ever moves forward.
+-- ---------------------------------------------------------------------------
+
+-- Why the last attempt failed, or null. Cleared by the next success and by
+-- any edit to the rule.
+alter table public.recurring_expenses add column if not exists last_error text;
+
+-- The date where the people are. plpgsql rather than sql so it is not
+-- checked at creation: app_settings is created further down this file.
+create or replace function sw.local_today()
+returns date language plpgsql stable set search_path = public as $$
+begin
+  return (now() at time zone coalesce(
+    (select value->>'tz' from public.app_settings where key = 'timezone'),
+    'Asia/Kolkata'))::date;
+end $$;
+
+create or replace function sw.post_due_recurring(only_user uuid default null)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  today     date := sw.local_today();
+  claims    text := current_setting('request.jwt.claims', true);
+  claim_sub text := current_setting('request.jwt.claim.sub', true);
+  r         public.recurring_expenses;
+  posted    int := 0;
+  failed    int := 0;
+  guard     int;
+  due_on    date;
+  shift_by  int;
+  eid       uuid;
+  posted_as text;
+  share     numeric;
+  gname     text;
+  was_desc  text;
+  was_due   date;
+  err       text;
+begin
+  for r in
+    select * from public.recurring_expenses
+    where active and next_run <= today
+      and (only_user is null or created_by = only_user)
+    order by next_run
+    for update skip locked
+  loop
+    -- Plpgsql variables are not rolled back with a failed block, so what
+    -- the failure notice names is kept from before the attempt.
+    was_desc := r.description;
+    was_due := r.next_run;
+
+    begin
+      if only_user is null then
+        perform set_config('request.jwt.claims',
+          json_build_object('sub', r.created_by, 'role', 'authenticated')::text, true);
+        perform set_config('request.jwt.claim.sub', r.created_by::text, true);
+      end if;
+
+      -- A rule dormant for months would otherwise post a burst of back-dated
+      -- expenses; cap the catch-up at a year's worth per launch.
+      guard := 0;
+      while r.next_run <= today and guard < 60 loop
+        eid := public.create_expense(
+          p_amount       => r.amount,
+          p_description  => r.description,
+          p_splits       => r.splits,
+          p_payer_id     => r.payer_id,
+          p_group_id     => r.group_id,
+          p_emoji        => r.emoji,
+          p_category     => r.category,
+          p_split_mode   => r.split_mode,
+          p_expense_date => r.next_run,
+          p_notes        => r.notes,
+          p_payers       => r.payers
+        );
+        guard := guard + 1;
+        posted_as := r.description;
+
+        due_on := r.next_run;
+        r.next_run := public.next_occurrence(r.next_run, r.cadence, r.day_of_month);
+
+        -- "Rent August" becomes "Rent September" for the next posting. Shifted
+        -- by the months actually between the two dates rather than by the
+        -- cadence: monthly gives 1, yearly 12, and weekly usually 0 — so a
+        -- weekly rule's title is left alone except when the week crosses into
+        -- a new month, where moving it is the right answer anyway.
+        --
+        -- The rule's own description is what moves, so each posting starts
+        -- from the last one and nothing can drift. A title with no month in it
+        -- comes back untouched.
+        shift_by := (extract(year from r.next_run)::int * 12
+                     + extract(month from r.next_run)::int)
+                  - (extract(year from due_on)::int * 12
+                     + extract(month from due_on)::int);
+        if shift_by <> 0 then
+          r.description := sw.shift_month_words(r.description, shift_by);
+        end if;
+
+        -- Its owner hears about it. create_expense() wrote their own copy
+        -- already read — by its lights they had just done this themselves,
+        -- and the phone and email skip read rows. They had not; the rule
+        -- did, perhaps at midnight. So that copy is swapped for one that
+        -- arrives unread, which the bell, the phone and email all act on.
+        delete from public.notifications
+        where expense_id = eid and user_id = r.created_by and type = 'expense_added';
+
+        select amount into share from public.expense_splits
+        where expense_id = eid and user_id = r.created_by;
+        gname := (select name from public.groups where id = r.group_id);
+
+        insert into public.notifications
+          (user_id, actor_id, type, title, body, group_id, expense_id)
+        values (r.created_by, null, 'recurring_posted',
+          'Added for you: "' || trim(posted_as) || '"',
+          sw.money(round(r.amount, 2)) || coalesce(' in ' || gname, '') ||
+            case when share is null then ' · none of it yours'
+                 else ' · your share ' || sw.money(share) end ||
+            ' · next on ' || to_char(r.next_run, 'FMDD Mon'),
+          r.group_id, eid);
+      end loop;
+
+      update public.recurring_expenses
+      set next_run = r.next_run,
+          description = r.description,
+          last_run = today,
+          runs = runs + guard,
+          last_error = null
+      where id = r.id;
+      posted := posted + guard;
+
+    exception when others then
+      err := sqlerrm;
+      failed := failed + 1;
+      update public.recurring_expenses set last_error = err where id = r.id;
+
+      -- Once per distinct problem, not every five minutes until it is fixed.
+      if r.last_error is distinct from err then
+        insert into public.notifications (user_id, actor_id, type, title, body, group_id)
+        values (r.created_by, null, 'recurring_failed',
+          'Could not add "' || trim(was_desc) || '"',
+          'It was due on ' || to_char(was_due, 'FMDD Mon') ||
+            ' · Open Account → Repeating expenses to see why and fix it' ||
+            ' · It tries again by itself',
+          r.group_id);
+      end if;
+    end;
+  end loop;
+
+  if only_user is null then
+    perform set_config('request.jwt.claims', coalesce(claims, ''), true);
+    perform set_config('request.jwt.claim.sub', coalesce(claim_sub, ''), true);
+  end if;
+
+  return json_build_object('ok', true, 'posted', posted, 'failed', failed);
+end $$;
+
+-- At launch: the caller's own rules only, so opening the app cannot post
+-- anybody else's.
 create or replace function public.run_due_recurring()
 returns json language plpgsql security definer set search_path = public as $$
 declare
-  me       uuid := auth.uid();
-  r        public.recurring_expenses;
-  posted   int := 0;
-  guard    int;
-  due_on   date;
-  shift_by int;
+  me uuid := auth.uid();
 begin
   if me is null then raise exception 'Not authenticated'; end if;
+  return sw.post_due_recurring(me);
+end $$;
 
-  for r in
-    select * from public.recurring_expenses
-    where created_by = me and active and next_run <= current_date
-    order by next_run
-  loop
-    -- A rule dormant for months would otherwise post a burst of back-dated
-    -- expenses; cap the catch-up at a year's worth per launch.
-    guard := 0;
-    while r.next_run <= current_date and guard < 60 loop
-      perform public.create_expense(
-        p_amount       => r.amount,
-        p_description  => r.description,
-        p_splits       => r.splits,
-        p_payer_id     => r.payer_id,
-        p_group_id     => r.group_id,
-        p_emoji        => r.emoji,
-        p_category     => r.category,
-        p_split_mode   => r.split_mode,
-        p_expense_date => r.next_run,
-        p_notes        => r.notes,
-        p_payers       => r.payers
-      );
-      posted := posted + 1;
-      guard := guard + 1;
-
-      due_on := r.next_run;
-      r.next_run := public.next_occurrence(r.next_run, r.cadence, r.day_of_month);
-
-      -- "Rent August" becomes "Rent September" for the next posting. Shifted
-      -- by the months actually between the two dates rather than by the
-      -- cadence: monthly gives 1, yearly 12, and weekly usually 0 — so a
-      -- weekly rule's title is left alone except when the week crosses into
-      -- a new month, where moving it is the right answer anyway.
-      --
-      -- The rule's own description is what moves, so each posting starts
-      -- from the last one and nothing can drift. A title with no month in it
-      -- comes back untouched.
-      shift_by := (extract(year from r.next_run)::int * 12
-                   + extract(month from r.next_run)::int)
-                - (extract(year from due_on)::int * 12
-                   + extract(month from due_on)::int);
-      if shift_by <> 0 then
-        r.description := sw.shift_month_words(r.description, shift_by);
-      end if;
-    end loop;
-
-    update public.recurring_expenses
-    set next_run = r.next_run,
-        description = r.description,
-        last_run = current_date,
-        runs = runs + guard
-    where id = r.id;
-  end loop;
-
-  return json_build_object('ok', true, 'posted', posted);
+-- What pg_cron calls, for everybody. Granted to nobody: see section 13.
+create or replace function public.cron_recurring()
+returns int language plpgsql security definer set search_path = public as $$
+begin
+  return (sw.post_due_recurring(null)->>'posted')::int;
 end $$;
 
 -- ============================================================================
@@ -2513,6 +2640,30 @@ begin
 exception
   when others then
     raise notice 'could not schedule month summaries (%)', sqlerrm;
+end $$;
+
+-- Repeating expenses, every five minutes rather than hourly. pg_cron reads
+-- its schedule in UTC, and India is UTC+5:30, so an hourly job lands at half
+-- past local; every five minutes lands on local midnight itself. Each run is
+-- one indexed lookup of rules due today, and does nothing when none are.
+do $$
+begin
+  if exists (select 1 from cron.job where jobname = 'splittywise-recurring') then
+    perform cron.unschedule('splittywise-recurring');
+  end if;
+exception
+  when others then null;
+end $$;
+
+do $$
+begin
+  perform cron.schedule('splittywise-recurring', '*/5 * * * *',
+                        'select public.cron_recurring()');
+  raise notice 'repeating expenses scheduled every five minutes';
+exception
+  when others then
+    raise notice 'could not schedule repeating expenses (%) — they will post '
+      'when their owner opens the app instead', sqlerrm;
 end $$;
 
 
@@ -3419,6 +3570,9 @@ begin
     'reminders_scheduled', exists (
                          select 1 from cron.job
                          where jobname = 'splittywise-settle-reminders' and active),
+    'recurring_scheduled', exists (
+                         select 1 from cron.job
+                         where jobname = 'splittywise-recurring' and active),
     'allowed_emails',  (select count(*) from public.allowed_emails),
     -- Thirty days of counts, zero-filled, so a gap shows as a gap.
     'series',          (select coalesce(jsonb_agg(jsonb_build_object(

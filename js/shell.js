@@ -230,6 +230,8 @@ window.SW = window.SW || {};
     settlement_undone: '↩️',
     settle_reminder: '📅',
     month_summary: '📊',
+    recurring_posted: '🔁',
+    recurring_failed: '⚠️',
     comment: '💬',
     nudge: '🔔',
     invite_accepted: '🤝',
@@ -748,6 +750,8 @@ window.SW = window.SW || {};
     { key: 'group_added',     label: 'Being added to a group' },
     { key: 'settle_reminder', label: 'Monthly settle-up day' },
     { key: 'month_summary',   label: 'A summary when the month ends' },
+    { key: 'recurring_posted', label: 'A repeating expense being added' },
+    { key: 'recurring_failed', label: 'A repeating expense that could not be added' },
     { key: 'own_actions',     label: 'A record of your own actions' },
   ];
 
@@ -1055,12 +1059,20 @@ window.SW = window.SW || {};
         if (r && r.data > 0 && SW.refreshUnread) SW.refreshUnread();
       }, function () {});
 
+      // Mostly a no-op now: pg_cron posts rules at midnight. This catches
+      // anything due on a project without cron, or in the minutes before
+      // the next tick.
       const { data } = await db.rpc('run_due_recurring');
       if (data && data.posted > 0) {
         SW.toast(data.posted === 1
           ? 'Added 1 repeating expense'
           : 'Added ' + data.posted + ' repeating expenses', 'ok');
         await SW.refreshLedger();
+      } else if (data && data.failed > 0) {
+        SW.toast(data.failed === 1
+          ? 'A repeating expense could not be added — see Account → Repeating expenses'
+          : data.failed + ' repeating expenses could not be added — see Account → Repeating expenses',
+          'error');
       }
     } catch (e) {
       // Offline, or the function is not deployed yet. Neither is fatal.

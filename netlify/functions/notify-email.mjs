@@ -44,6 +44,11 @@ const WORTH_AN_EMAIL = new Set([
   // The month is over and here is where you stand — the one email that is
   // worth sending to somebody who has not opened the app in weeks.
   'month_summary',
+  // A repeating expense posting itself, perhaps at midnight: money moving
+  // that nobody did by hand this month, so worth saying where it lands.
+  'recurring_posted',
+  // And one that could not post. Nothing moved, which is the problem.
+  'recurring_failed',
   'friend_added',
   'group_added',
   // Only admins ever receive this one, and somebody joining is exactly the
@@ -76,7 +81,7 @@ function fingerprint(n) {
 }
 
 // Types whose body is a "·"-joined set of facts rather than a sentence.
-const LISTED = new Set(['settle_reminder', 'month_summary']);
+const LISTED = new Set(['settle_reminder', 'month_summary', 'recurring_failed']);
 
 // Types where the heading ends in the one figure the mail is about.
 const HERO_FROM_TITLE = new Set(['settlement', 'settlement_undone']);
@@ -88,6 +93,8 @@ const KICKER = {
   settlement_undone: 'Payment undone',
   settle_reminder: 'Settle up',
   month_summary: 'Your month',
+  recurring_posted: 'Added automatically',
+  recurring_failed: 'Needs a fix',
   expense_added: 'New expense',
   expense_updated: 'Expense changed',
   added_to_expense: 'You were added',
@@ -103,6 +110,8 @@ const KICKER = {
 const LABEL = {
   settle_reminder: 'Settle up now',
   month_summary: 'Review your spending',
+  recurring_posted: 'See the expense',
+  recurring_failed: 'Fix it',
   settlement: 'See the payment',
   comment: 'Read the comment',
 };
@@ -214,7 +223,8 @@ export default async (request) => {
 
   const appUrl = siteUrl(request);
   const deepLink = appUrl +
-    (row.expense_id ? '/#/expense/' + row.expense_id
+    (row.type === 'recurring_failed' ? '/#/recurring'
+      : row.expense_id ? '/#/expense/' + row.expense_id
       : row.group_id ? '/#/group/' + row.group_id
       : '/#/activity');
 

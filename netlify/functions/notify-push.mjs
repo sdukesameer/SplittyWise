@@ -32,7 +32,10 @@ export function message(row) {
     // A reminder's facts are joined with " · " for the feed; on a lock
     // screen they read better a line each.
     body: clip(String(row.body || '').split(' · ').filter(Boolean).join('\n'), 400),
-    url: row.expense_id ? '/#/expense/' + row.expense_id
+    // A rule that could not post is fixed on the rules page, not on any
+    // one expense.
+    url: row.type === 'recurring_failed' ? '/#/recurring'
+      : row.expense_id ? '/#/expense/' + row.expense_id
       : row.group_id ? '/#/group/' + row.group_id
       : '/#/activity',
     tag: 'n-' + row.id,

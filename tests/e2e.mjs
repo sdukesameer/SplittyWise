@@ -492,6 +492,14 @@ try {
 
   const due = await A.api.rpc('run_due_recurring');
   ok('run_due_recurring runs', due.ok, due.body);
+  ok('and reports what failed as well as what posted',
+    due.ok && due.body && typeof due.body.failed === 'number', due.body);
+
+  // The cron entry point posts every account's rules as their owners, so no
+  // client may reach it.
+  const recReach = await A.api.rpc('cron_recurring');
+  ok('the repeating-expense job is not callable by a signed-in user',
+    !recReach.ok, { status: recReach.status, body: recReach.body });
 
   const reminders = await A.api.rpc('run_due_settle_reminders');
   ok('run_due_settle_reminders runs', reminders.ok, reminders.body);

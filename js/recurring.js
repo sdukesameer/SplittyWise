@@ -1,10 +1,13 @@
 // ---------------------------------------------------------------------------
 //  Repeating expenses — the rules, and changing, pausing or stopping them
 //
-//  The rules post themselves at launch through run_due_recurring(), so this
-//  page is for seeing and changing them, not for triggering them. The one
-//  exception: a rule moved to today is posted straight away, rather than
-//  waiting for the next launch.
+//  pg_cron posts the rules at local midnight on their day (cron_recurring),
+//  and the app's launch catches anything a project without cron has left
+//  due, so this page is for seeing and changing them, not for triggering
+//  them. The one exception: a rule moved to today is posted straight away.
+//
+//  A rule whose last attempt failed carries the reason in last_error, shown
+//  on its row until the next success or the next edit clears it.
 //
 //  Only whoever set a rule up can change it (RLS says so). Anyone else in
 //  the group sees it, and who set it up, but no controls that would fail.
@@ -24,7 +27,7 @@ window.SW = window.SW || {};
       .from('recurring_expenses')
       .select('id, group_id, payer_id, amount, description, emoji, cadence, ' +
               'day_of_month, next_run, last_run, runs, active, splits, payers, ' +
-              'split_mode, created_by')
+              'split_mode, created_by, last_error')
       .order('next_run', { ascending: true });
 
     if (error) {
@@ -65,7 +68,9 @@ window.SW = window.SW || {};
 
       // A rule naming somebody it may no longer split with stops every rule
       // of its owner posting, so it says so where its owner will see it.
-      const issue = mine ? issueFor(r.group_id, idsOf(r.splits), payerIdsOf(r), true) : '';
+      const issue = !mine ? ''
+        : issueFor(r.group_id, idsOf(r.splits), payerIdsOf(r), true) ||
+          (r.last_error ? 'The last try failed: ' + r.last_error + '. Tap it to fix.' : '');
 
       const face =
         '<span class="ledger-emoji">' + esc(r.emoji || '🔁') + '</span>' +
@@ -142,7 +147,8 @@ window.SW = window.SW || {};
       if (!rule) return;
 
       const next = !rule.active;
-      const patch = { active: next };
+      // A fresh start: whatever failed last time is tried again.
+      const patch = { active: next, last_error: null };
       // Resuming after a long pause should not post a backlog, so pick up
       // from the first of its dates still to come.
       if (next && rule.next_run < todayIso()) Object.assign(patch, catchUp(rule));
@@ -190,6 +196,8 @@ window.SW = window.SW || {};
           ? 'Added 1 repeating expense'
           : 'Added ' + data.posted + ' repeating expenses', 'ok');
         await SW.refreshLedger();
+      } else if (data && data.failed > 0) {
+        SW.toast('It could not be added yet — the reason is on its row', 'error');
       }
     } catch (err) {
       // Offline. It posts at the next launch instead.
@@ -759,6 +767,8 @@ window.SW = window.SW || {};
         day_of_month: e.cadence === 'monthly' ? e.day : null,
         next_run: e.date,
         active: e.active,
+        // An edit is a fresh start; the next run says if it still fails.
+        last_error: null,
       };
 
       // Nothing is saved that would fail to post: see issueFor.

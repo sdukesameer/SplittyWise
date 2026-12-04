@@ -225,6 +225,23 @@ begin
     out := out || 'PASS - summarising for everybody is out of reach' || E'\n';
   end;
 
+  -- And on repeating expenses. cron_recurring() posts every account's due
+  -- rules as their owners; sw.post_due_recurring(null) is the same without a
+  -- wrapper. A user reaching either could post into other people's ledgers.
+  begin
+    perform public.cron_recurring();
+    out := out || 'FAIL - a signed-in user could run the repeating-expense job' || E'\n';
+  exception when others then
+    out := out || 'PASS - the repeating-expense job is out of a user''s reach' || E'\n';
+  end;
+
+  begin
+    perform sw.post_due_recurring(null);
+    out := out || 'FAIL - a user could post everybody''s repeating expenses' || E'\n';
+  exception when others then
+    out := out || 'PASS - posting everybody''s repeating expenses is out of reach' || E'\n';
+  end;
+
   begin
     perform sw.user_net('00000000-0000-0000-0000-000000000000'::uuid);
     out := out || 'FAIL - a user could read anybody''s overall position' || E'\n';

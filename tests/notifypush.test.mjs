@@ -228,6 +228,30 @@ const post = (record, { secret = 'shh', type = 'INSERT' } = {}) => new Request(
     [msg.body, msg.url], ['You owe ₹120.00\nRavi is not square\n3 new expenses', '/#/group/g-1']);
 }
 {
+  // A rule posting itself at midnight: unread, no actor, so it does buzz —
+  // unlike the read copy create_expense writes for whoever set it up.
+  const seen = world();
+  await notify(post({ ...NOTIF, type: 'recurring_posted', actor_id: null,
+    title: 'Added for you: "December flat rent"',
+    body: '₹45,000 in Flat 4B · your share ₹15,000 · next on 31 Jan' }));
+  const msg = JSON.parse(decrypt(seen.pushes.find((x) => x.url.endsWith('/good')).body, good));
+  check('a repeating expense posting itself buzzes, and opens the expense',
+    [msg.title, msg.url], ['Added for you: "December flat rent"', '/#/expense/e-7']);
+}
+{
+  const seen = world();
+  await notify(post({ ...NOTIF, type: 'recurring_failed', actor_id: null, expense_id: null,
+    title: 'Could not add "Gym December"', body: 'It was due on 1 Jan · Open Account' }));
+  const msg = JSON.parse(decrypt(seen.pushes.find((x) => x.url.endsWith('/good')).body, good));
+  check('one that could not post opens the rules, where it is fixed',
+    msg.url, '/#/recurring');
+}
+{
+  const seen = world({ prefs: { recurring_posted: false } });
+  await notify(post({ ...NOTIF, type: 'recurring_posted', actor_id: null }));
+  check('and can be muted like any other type', seen.pushes.length, 0);
+}
+{
   delete process.env.VAPID_PRIVATE_KEY;
   const seen = world();
   const res = await notify(post(NOTIF));
