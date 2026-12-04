@@ -284,7 +284,15 @@ begin
   -- anything raising in it takes the signup down. That is how a mail
   -- misconfiguration once became "500, account not created", and telling
   -- every admin about a new account put another insert on that same path.
+  --
+  -- It is about the notification, not the gate, so it opens the gate for
+  -- itself whatever Access says. Rolled back with everything else; without
+  -- it, closing new accounts made this probe fail for the wrong reason.
   reset role;
+  update public.app_settings set value = '{"enabled": true}'::jsonb
+   where key = 'signups_enabled';
+  update public.app_settings set value = '{"enabled": false}'::jsonb
+   where key = 'invite_only';
   declare
     probe_id uuid := gen_random_uuid();
   begin
@@ -400,5 +408,95 @@ begin
     end if;
   end;
 
-  raise exception E'\n%', out;
+  -- ---- 12. an e2e pass opens the door for a test address only ---------
+  --
+  -- ./scripts/db e2e has to run while Access has new accounts closed, so it
+  -- gives each of its throwaway accounts a pass (test_signup_passes). A pass
+  -- must never work for a real address, after it expires, or past the ban
+  -- list, and no client may write one. Each refusal must be the gate's own
+  -- message, so that an unrelated error cannot pass for a refusal.
+  declare
+    pid   uuid := gen_random_uuid();
+    probe record;
+  begin
+    insert into public.app_settings (key, value)
+      values ('signups_enabled', '{"enabled": false}'::jsonb)
+      on conflict (key) do update set value = excluded.value;
+    insert into public.app_settings (key, value)
+      values ('invite_only', '{"enabled": true}'::jsonb)
+      on conflict (key) do update set value = excluded.value;
+
+    insert into public.test_signup_passes (email) values
+      ('attack-pass@example.com'), ('attack-pass@sw-attack-suite.co'),
+      ('attack-pass-banned@example.com');
+    insert into public.test_signup_passes (email, expires_at) values
+      ('attack-pass-expired@example.com', now() - interval '1 minute');
+    insert into public.banned_emails (email) values ('attack-pass-banned@example.com');
+
+    begin
+      insert into auth.users (id, instance_id, aud, role, email, encrypted_password,
+                              email_confirmed_at, raw_user_meta_data, created_at, updated_at)
+      values (pid, '00000000-0000-0000-0000-000000000000', 'authenticated',
+              'authenticated', 'attack-pass@example.com', 'x', now(),
+              '{"full_name":"Attack Pass"}'::jsonb, now(), now());
+      out := out || format('%s - an e2e pass lets a test address in while signups are closed (%s)',
+        case when exists (select 1 from public.profiles where id = pid)
+             then 'PASS' else 'FAIL' end,
+        (select count(*) from public.profiles where id = pid)) || E'\n';
+    exception when others then
+      out := out || format('FAIL - an e2e pass did not let a test address in: %s',
+        SQLERRM) || E'\n';
+    end;
+
+    for probe in
+      select * from (values
+        ('attack-pass@sw-attack-suite.co',  'New accounts are closed.',
+         'a pass does nothing for a real address'),
+        ('attack-nopass@example.com',       'New accounts are closed.',
+         'a test address without a pass is still refused'),
+        ('attack-pass-expired@example.com', 'New accounts are closed.',
+         'an expired pass is refused'),
+        ('attack-pass-banned@example.com',  'This email address is blocked.',
+         'a pass does not get past the ban list')
+      ) v(email, why, label)
+    loop
+      begin
+        insert into auth.users (id, instance_id, aud, role, email, encrypted_password,
+                                email_confirmed_at, raw_user_meta_data, created_at, updated_at)
+        values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000',
+                'authenticated', 'authenticated', probe.email, 'x',
+                now(), '{}'::jsonb, now(), now());
+        out := out || 'FAIL - ' || probe.label || ' (it got in)' || E'\n';
+      exception when others then
+        out := out || format('%s - %s', case when SQLERRM = probe.why then 'PASS' else 'FAIL' end,
+          probe.label || case when SQLERRM = probe.why then '' else ' (wrong reason: ' || SQLERRM || ')' end)
+          || E'\n';
+      end;
+    end loop;
+
+    set local role authenticated;
+    begin
+      insert into public.test_signup_passes (email) values ('attack-self@example.com');
+      out := out || 'FAIL - a signed-in user wrote themselves an e2e pass' || E'\n';
+    exception when others then
+      out := out || 'PASS - a signed-in user cannot write an e2e pass (' || SQLSTATE || ')' || E'\n';
+    end;
+    set local role anon;
+    begin
+      insert into public.test_signup_passes (email) values ('attack-anon@example.com');
+      out := out || 'FAIL - an anonymous caller wrote an e2e pass' || E'\n';
+    exception when others then
+      out := out || 'PASS - nor can an anonymous caller (' || SQLSTATE || ')' || E'\n';
+    end;
+    reset role;
+  end;
+
+  -- The CLI cuts an error message off at about 1,200 characters, and the
+  -- PASS lines alone are well past that: the cut fell in the middle of them
+  -- and scripts/parse-raise.py could read nothing. So only the number of
+  -- passes is raised, with every line that is not a PASS in full.
+  raise exception E'\nPASSED %\n%',
+    (select count(*) from regexp_split_to_table(out, E'\n') l where l like 'PASS%'),
+    coalesce((select string_agg(l, E'\n') from regexp_split_to_table(out, E'\n') l
+               where l <> '' and l not like 'PASS%'), '');
 end $$;

@@ -80,7 +80,24 @@ function asUser(token) {
   };
 }
 
+// Access may have new accounts closed, or be invite-only, and the suite has
+// to run either way. So each of its throwaway addresses is given a pass
+// first (test_signup_passes in schema.sql). The signup gate honours a pass
+// only for a reserved test address and only for fifteen minutes, and the
+// cleanup at the end deletes them all.
+async function givePass(email) {
+  const res = await api('/rest/v1/test_signup_passes', {
+    method: 'POST',
+    headers: Object.assign({}, svcHead, { Prefer: 'return=minimal' }),
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    throw new Error('could not give ' + email + ' a signup pass: ' + JSON.stringify(res.body));
+  }
+}
+
 async function makeUser(email, name) {
+  await givePass(email);
   // Created through the Admin API with email_confirm, so the suite still
   // runs when the project's outgoing mail is broken — which is exactly the
   // situation it was written for.
@@ -141,7 +158,7 @@ const C_EMAIL = 'e2e-c-' + stamp + '@example.com';
 const D_EMAIL = 'e2e-d-' + stamp + '@example.com';
 const SIGNUP_EMAIL = 'e2e-signup-' + stamp + '@example.com';
 
-let A = null, B = null, C = null, D = null, signupId = null;
+let A = null, B = null, C = null, D = null, signupId = null, strayId = null;
 
 try {
   /* =================================================================== */
@@ -149,6 +166,9 @@ try {
 
   // No service key, no admin API: the anon endpoint, exactly what the app
   // calls. This is the check that was missing when a friend hit a 500.
+  // The pass is what lets it through while new accounts are closed; the
+  // rest of the path, mail included, is the one a real person takes.
+  await givePass(SIGNUP_EMAIL);
   const su = await api('/auth/v1/signup', {
     method: 'POST',
     headers: { apikey: ANON, 'Content-Type': 'application/json' },
@@ -214,6 +234,32 @@ try {
   ok('a failed signup leaves no half-made profile',
     Array.isArray(orphan.body) && (su.ok ? orphan.body.length === 1 : orphan.body.length === 0),
     { profiles: orphan.body });
+
+  // And with new accounts closed, the pass must be all that let it in: the
+  // same signup without one is turned away by the gate, in its own words.
+  const access = await api('/rest/v1/app_settings?key=in.(signups_enabled,invite_only)' +
+    '&select=key,value', { headers: svcHead });
+  const setting = (key) => {
+    const row = (Array.isArray(access.body) ? access.body : []).find((r) => r.key === key);
+    return row && row.value ? row.value.enabled : undefined;
+  };
+  if (setting('signups_enabled') !== false && setting('invite_only') !== true) {
+    skip('a stranger is turned away while new accounts are closed', 'new accounts are open');
+  } else {
+    const shut = await api('/auth/v1/signup', {
+      method: 'POST',
+      headers: { apikey: ANON, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'e2e-nopass-' + stamp + '@example.com', password: 'e2e-pass-signup-991',
+        data: { full_name: 'E2E No Pass' },
+      }),
+    });
+    if (shut.body && shut.body.id) strayId = shut.body.id;
+    if (shut.body && shut.body.user && shut.body.user.id) strayId = shut.body.user.id;
+    ok('a stranger is turned away while new accounts are closed',
+      !shut.ok && /New accounts are closed|invite only/.test(JSON.stringify(shut.body)),
+      { status: shut.status, body: shut.body });
+  }
 
   /* =================================================================== */
   section('accounts and profiles');
@@ -876,6 +922,7 @@ try {
     if (u && u.id) removals.push(await removeUser(u.id, name));
   }
   await removeUser(signupId);
+  await removeUser(strayId);
   if (removals.length) {
     ok('every test account deleted cleanly', removals.every(Boolean), removals);
   }
@@ -883,6 +930,12 @@ try {
     .catch(() => {});
   await api('/rest/v1/profiles?email=like.e2e-*', { method: 'DELETE', headers: svcHead })
     .catch(() => {});
+  await api('/rest/v1/test_signup_passes?email=like.e2e-*',
+    { method: 'DELETE', headers: svcHead }).catch(() => {});
+  const passesLeft = await api('/rest/v1/test_signup_passes?email=like.e2e-*&select=email',
+    { headers: svcHead });
+  ok('no signup pass outlives the run',
+    Array.isArray(passesLeft.body) && passesLeft.body.length === 0, passesLeft.body);
 
   const left = await api('/rest/v1/profiles?email=like.e2e-*&select=email',
     { headers: svcHead });
