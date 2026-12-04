@@ -49,7 +49,14 @@ for line in lines:
     print(('  ' + line) if line.strip() else '')
 
 fails = sum(1 for l in lines if l.strip().startswith('FAIL'))
-passes = sum(1 for l in lines if l.strip().startswith('PASS'))
+passes = sum(1 for l in lines
+             if l.strip().startswith('PASS') and not l.strip().startswith('PASSED'))
+# security-tests.sql raises only a count of its passes (`PASSED 37`), since
+# the CLI truncates a long error message; the lines that are not a PASS
+# follow it in full.
+counted = re.search(r'^\s*PASSED (\d+)\s*$', out, re.M)
+if counted:
+    passes += int(counted.group(1))
 
 print()
 if passes == 0 and fails == 0:

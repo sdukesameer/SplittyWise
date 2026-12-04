@@ -167,6 +167,15 @@ real users with real tokens, so RLS applies and triggers fire. It creates its
 own throwaway accounts on `example.com` and removes them afterwards. 73
 checks across every module.
 
+It runs with new accounts closed or invite-only too. Before it creates each
+account it writes that address a **pass** in `test_signup_passes`, with the
+service key. The signup gate honours a pass only for a reserved test address
+(see 12.4), only for fifteen minutes, and never past the ban list. No client
+can write one, and the run deletes them all at the end. With the door closed,
+it also checks that the same signup without a pass is turned away.
+`./scripts/db attack` checks that a pass does nothing for a real address,
+after it expires, or for a banned one.
+
 Twenty-two suites, no database and no browser needed:
 
 | Suite | Covers |
@@ -195,7 +204,7 @@ Twenty-two suites, no database and no browser needed:
 | `charthover.js` (in `wiring`) | That both pages share one hover helper, that it uses pointer events so a tap works, and that the hit areas are focusable |
 | `wiring.test.js` | That the app is actually connected: every RPC exists with the arguments passed, every column selected exists, every button has a handler, every screen can render, every CSS token is defined at the base, the accessibility floor holds, the offline shell is complete, and nothing is labelled as destructive without something behind it |
 
-The whole database is one file: `supabase/schema.sql` — 22 tables, 58
+The whole database is one file: `supabase/schema.sql` — 23 tables, 59
 row-level-security policies, 9 private RLS helpers, 8 triggers and 27
 indexes, about 2,400 lines. It is written to be re-run: applying it twice is
 the same as applying it once.
@@ -309,7 +318,7 @@ select table_name from information_schema.tables
 where table_schema = 'public' order by table_name;
 ```
 
-Expect exactly these twenty-two:
+Expect exactly these twenty-three:
 
 ```
 allowed_emails        groups
@@ -321,14 +330,16 @@ expense_comments      push_subscriptions
 expense_history       recurring_expenses
 expense_payers        settlements
 expense_splits        split_presets
-expenses              user_categories
-friendships
+expenses              test_signup_passes
+friendships           user_categories
 group_members
 ```
 
 The last five of those alphabetically — `admin_audit`, `allowed_emails`,
 `app_settings`, `banned_emails` and `error_reports` — belong to the admin
 console (section 12). Nothing a normal client does can write to any of them.
+Nor to `test_signup_passes`, which only `./scripts/db e2e` writes, with the
+service key (see Running the tests).
 
 Anything **extra** is left over from something else and worth looking at —
 audit check 13 flags it for you.

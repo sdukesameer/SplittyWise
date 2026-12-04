@@ -3272,6 +3272,21 @@ create table if not exists public.allowed_emails (
 
 -- Every admin action, append-only. An admin panel without this is a panel
 -- where nobody can say afterwards what was done or by whom.
+-- A pass for one of ./scripts/db e2e's throwaway accounts, so the suite
+-- still runs while Access has new accounts closed or invite-only. The suite
+-- writes one with the service key just before it creates each account and
+-- deletes them all when it ends. handle_new_user() honours a pass only for a
+-- reserved test address (sw.is_test_address) and only until it expires, so
+-- no pass can ever let a real person in. Clients cannot write here at all.
+--
+-- A table rather than a flag in the account's app_metadata: the Auth admin
+-- API writes app_metadata in an update after the insert, and the gate runs
+-- on the insert, so it would never see the flag.
+create table if not exists public.test_signup_passes (
+  email       text primary key check (email = lower(email)),
+  expires_at  timestamptz not null default now() + interval '15 minutes'
+);
+
 create table if not exists public.admin_audit (
   id            uuid primary key default gen_random_uuid(),
   actor_id      uuid references public.profiles(id) on delete set null,
@@ -3306,6 +3321,8 @@ create index if not exists idx_profiles_created  on public.profiles (created_at 
 alter table public.app_settings   enable row level security;
 alter table public.banned_emails  enable row level security;
 alter table public.allowed_emails enable row level security;
+alter table public.test_signup_passes enable row level security;
+revoke all on public.test_signup_passes from anon, authenticated;
 alter table public.admin_audit    enable row level security;
 alter table public.error_reports  enable row level security;
 
@@ -3332,6 +3349,10 @@ create policy banned_emails_admin on public.banned_emails
 
 drop policy if exists allowed_emails_admin on public.allowed_emails;
 create policy allowed_emails_admin on public.allowed_emails
+  for select using (sw.is_admin((select auth.uid())));
+
+drop policy if exists test_signup_passes_admin on public.test_signup_passes;
+create policy test_signup_passes_admin on public.test_signup_passes
   for select using (sw.is_admin((select auth.uid())));
 
 drop policy if exists admin_audit_admin on public.admin_audit;
@@ -3402,17 +3423,22 @@ create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
   addr text := lower(new.email);
+  -- One of ./scripts/db e2e's own throwaway accounts: see test_signup_passes.
+  -- Passes the closed and invite-only gates, never the ban list.
+  fixture boolean := sw.is_test_address(addr) and exists (
+    select 1 from public.test_signup_passes
+     where email = addr and expires_at > now());
 begin
   if exists (select 1 from public.banned_emails where email = addr) then
     raise exception 'This email address is blocked.' using errcode = 'check_violation';
   end if;
 
-  if not coalesce((select (value->>'enabled')::boolean
+  if not fixture and not coalesce((select (value->>'enabled')::boolean
                    from public.app_settings where key = 'signups_enabled'), true) then
     raise exception 'New accounts are closed.' using errcode = 'check_violation';
   end if;
 
-  if coalesce((select (value->>'enabled')::boolean
+  if not fixture and coalesce((select (value->>'enabled')::boolean
                from public.app_settings where key = 'invite_only'), false)
      and not exists (select 1 from public.allowed_emails where email = addr) then
     raise exception 'This app is invite only.' using errcode = 'check_violation';

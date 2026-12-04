@@ -1868,6 +1868,52 @@ check('an "already" answer refreshes rather than shouting',
 check('and a real user proves the whole thing over HTTP',
   /so B can add D, with no email typed/.test(fs.readFileSync('tests/e2e.mjs', 'utf8')));
 
+/* ---------------- 43. e2e with new accounts closed ---------------- */
+
+// With Access closed, the gate refused e2e's own accounts and the suite
+// stopped at its first step. A pass now lets them in, and nobody else.
+console.log('\n--- e2e with new accounts closed ---');
+const e2eSrc = fs.readFileSync('tests/e2e.mjs', 'utf8');
+const gateFn = (noSqlComments(schema).match(
+  /create or replace function public\.handle_new_user[\s\S]*?\nend \$\$;/) || [''])[0];
+check('a pass table exists, locked to clients',
+  /create table if not exists public\.test_signup_passes/.test(schema) &&
+  /alter table public\.test_signup_passes enable row level security;/.test(schema) &&
+  /revoke all on public\.test_signup_passes from anon, authenticated;/.test(schema));
+check('and only an admin may read it',
+  /create policy test_signup_passes_admin on public\.test_signup_passes\s*\n\s*for select using/.test(schema));
+check('a pass counts only for a reserved address, and only until it expires',
+  /fixture boolean := sw\.is_test_address\(addr\) and exists \(/.test(gateFn) &&
+  /expires_at > now\(\)/.test(gateFn));
+check('it opens the closed and invite-only gates, never the ban list',
+  /if not fixture and not coalesce/.test(gateFn) &&
+  /if not fixture and coalesce/.test(gateFn) &&
+  /if exists \(select 1 from public\.banned_emails where email = addr\) then\s*\n\s*raise/.test(gateFn));
+check('e2e gives every account a pass before making it',
+  /async function makeUser\(email, name\) \{\s*\n\s*await givePass\(email\);/.test(e2eSrc) &&
+  /await givePass\(SIGNUP_EMAIL\);/.test(e2eSrc));
+check('and deletes them at the end',
+  /test_signup_passes\?email=like\.e2e-\*',\s*\n\s*\{ method: 'DELETE'/.test(e2eSrc) &&
+  /no signup pass outlives the run/.test(e2eSrc));
+check('with the door closed, e2e proves a signup without a pass is refused',
+  /a stranger is turned away while new accounts are closed/.test(e2eSrc));
+check('the attack suite proves a pass is useless anywhere else',
+  /a pass does nothing for a real address/.test(attackSql) &&
+  /an expired pass is refused/.test(attackSql) &&
+  /a pass does not get past the ban list/.test(attackSql) &&
+  /a signed-in user cannot write an e2e pass/.test(attackSql));
+check('and a refusal counts only in the gate\'s own words',
+  /case when SQLERRM = probe\.why then 'PASS' else 'FAIL' end/.test(attackSql));
+check('the notification probe opens the gate for itself',
+  /reset role;\s*\n\s*update public\.app_settings set value = '\{"enabled": true\}'::jsonb\s*\n\s*where key = 'signups_enabled';/
+    .test(attackSql));
+check('the audit knows the table, and that no client writes it',
+  /\('error_reports'\),\('test_signup_passes'\)/.test(fs.readFileSync('supabase/rls-audit.sql', 'utf8')) &&
+  /'admin_audit'\),\s*\n\s*\('test_signup_passes'\)/.test(fs.readFileSync('supabase/rls-audit.sql', 'utf8')));
+check('the attack results fit what the CLI returns',
+  /raise exception E'\\nPASSED %\\n%'/.test(attackSql) &&
+  /PASSED \(\\d\+\)/.test(fs.readFileSync('scripts/parse-raise.py', 'utf8')));
+
 // A ReferenceError partway through printed a page of PASSes and then died
 // before this line, which reads like a quiet success unless you notice the
 // exit code. So the file counts its own check() calls and refuses to report

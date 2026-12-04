@@ -17,7 +17,7 @@ with expected_tables(name) as (
          ('user_categories'),('nicknames'),('split_presets'),('expense_history'),
          -- Administration
          ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit'),
-         ('error_reports')
+         ('error_reports'),('test_signup_passes')
 ),
 
 -- The admin tables no client may write to, whatever role it holds. Writes
@@ -25,7 +25,8 @@ with expected_tables(name) as (
 -- is_admin first. A stray insert/update/delete policy on any of these would
 -- hand a signed-in user the ability to unban themselves.
 admin_tables(name) as (
-  values ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit')
+  values ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit'),
+         ('test_signup_passes')
 ),
 
 -- 1. Row level security on every table. A single false here means any
@@ -46,7 +47,7 @@ present as (
   select
     'every expected table exists' as check,
     case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
-    coalesce(string_agg(e.name, ', '), 'all 22 present') as detail
+    coalesce(string_agg(e.name, ', '), 'all 23 present') as detail
   from expected_tables e
   where not exists (
     select 1 from pg_tables t
