@@ -63,6 +63,10 @@ window.SW = window.SW || {};
       // there is no separate list of month names to drift out of step.
       const rolls = SW.shiftMonthWords(r.description, 1) !== r.description;
 
+      // A rule naming somebody it may no longer split with stops every rule
+      // of its owner posting, so it says so where its owner will see it.
+      const issue = mine ? issueFor(r.group_id, idsOf(r.splits), payerIdsOf(r), true) : '';
+
       const face =
         '<span class="ledger-emoji">' + esc(r.emoji || '🔁') + '</span>' +
         '<span class="rec-main">' +
@@ -75,6 +79,7 @@ window.SW = window.SW || {};
             ' · ' + people + (people === 1 ? ' person' : ' people') +
             (mine ? '' : ' · set up by ' + esc(SW.person(r.created_by).full_name)) +
           '</span>' +
+          (issue ? '<span class="rec-warn">' + esc(issue) + '</span>' : '') +
         '</span>' +
         '<span class="rec-amt">' + SW.money(SW.toPaise(r.amount)) + '</span>';
 
@@ -99,6 +104,9 @@ window.SW = window.SW || {};
   }
 
   SW.viewHooks.recurring = async function () {
+    // Opened straight onto this page, the ledger is not there yet and every
+    // name lookup would throw. SW.recompute calls this again once it is.
+    if (!SW.ledger) return;
     rules = await load();
     render(rules);
 
@@ -217,6 +225,56 @@ window.SW = window.SW || {};
 
   function dayOf(iso) { return parseInt(String(iso).slice(8, 10), 10); }
 
+  // Up here, not inside openEditor: the sheet's onOpen runs while SW.sheet
+  // is still being called, before any const declared after that call exists.
+  const MODE_WORDS = { percent: 'percentages', shares: 'shares', adjust: 'adjustments' };
+
+  function idsOf(rows) {
+    return (rows || []).map(function (x) { return x.user_id; });
+  }
+
+  function payerIdsOf(rule) {
+    const ids = [rule.payer_id];
+    idsOf(rule.payers).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
+    return ids;
+  }
+
+  // Why a rule would fail to post, or '' if it would not. create_expense()
+  // refuses anyone outside the group (or, with no group, anyone who is not
+  // a friend), and run_due_recurring posts every due rule in one call — so
+  // one rule like this stops all of its owner's rules posting.
+  function issueFor(groupId, splitIds, payerIds, short) {
+    const check = SW.ruleSplitPeople(SW.ledger, groupId, splitIds.concat(payerIds));
+    if (!check.gone.length) return '';
+
+    const me = SW.ledger.me;
+    const group = groupId ? SW.ledger.groups[groupId] : null;
+    const where = groupId ? 'in ' + (group ? group.name : 'the group') : 'among your friends';
+    const nameOf = function (id) {
+      return id === me ? 'You' : SW.person(id).full_name.split(' ')[0];
+    };
+    const list = function (ids) {
+      const names = ids.map(nameOf);
+      return names.length > 1
+        ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]
+        : names[0];
+    };
+    const verb = function (ids) {
+      return ids.length === 1 && ids[0] !== me ? ' is' : ' are';
+    };
+
+    const inSplit = check.gone.filter(function (id) { return splitIds.indexOf(id) > -1; });
+    if (inSplit.length) {
+      return list(inSplit) + verb(inSplit) + ' no longer ' + where +
+        (short ? ', so this cannot post. Tap it to fix.'
+               : '. Take them out of the split to save.');
+    }
+    const payers = check.gone.filter(function (id) { return payerIds.indexOf(id) > -1; });
+    return list(payers) + (payers.length === 1 && payers[0] !== me ? ' pays' : ' pay') +
+      ' for this and' + verb(payers) + ' no longer ' + where +
+      ', so it cannot post. Stop it and set it up again.';
+  }
+
   function openEditor(rule) {
     const today = todayIso();
     const group = rule.group_id && SW.ledger ? SW.ledger.groups[rule.group_id] : null;
@@ -238,6 +296,22 @@ window.SW = window.SW || {};
       base: start.next_run || rule.next_run,
       active: rule.active,
       pickingDay: false,     // "Another day" tapped, waiting for a date
+    };
+
+    // Who is in, and how. Until the split is touched the stored shares
+    // stand, rescaled if the amount moves, and the rule keeps its own split
+    // mode: a percentage split stays one. Once touched, the editor's equal
+    // or exact split replaces them.
+    const rounding = (group && group.rounding) || 'paise';
+    const rescaleOpts = {
+      equal: rule.split_mode === 'equal', rounding: rounding, payerId: rule.payer_id,
+    };
+    const people = SW.ruleSplitPeople(SW.ledger, rule.group_id, idsOf(rule.splits));
+    const sp = {
+      touched: false,
+      mode: rule.split_mode === 'equal' ? 'equal' : 'exact',
+      included: {},          // equal: userId -> false to leave them out
+      exact: {},             // exact: userId -> paise
     };
 
     const cadenceChips = SW.CADENCES.map(function (c) {
@@ -267,6 +341,12 @@ window.SW = window.SW || {};
               '<div class="calc-hint" id="rec-e-calc" hidden></div>' +
               SW.amountKeysHtml() +
             '</div>' +
+          '</div>' +
+
+          '<div class="field">' +
+            '<span class="field-label" id="rec-e-split-label">Split between</span>' +
+            '<div class="split-block" id="rec-e-split" role="group" ' +
+                 'aria-labelledby="rec-e-split-label"></div>' +
           '</div>' +
 
           '<div class="field">' +
@@ -335,7 +415,120 @@ window.SW = window.SW || {};
       return d;
     }
 
+    /* ---- the split ---- */
+
+    function currentSplit() {
+      if (!sp.touched) {
+        const byUser = {};
+        people.ids.forEach(function (id) { byUser[id] = 0; });
+        const rows = !(e.amountPaise > 0) ? []
+          : e.amountPaise === original ? (rule.splits || [])
+          : SW.rescaleRows(rule.splits, e.amountPaise, rescaleOpts);
+        let assigned = 0;
+        rows.forEach(function (x) {
+          byUser[x.user_id] = SW.toPaise(x.amount);
+          assigned += byUser[x.user_id];
+        });
+        return {
+          byUser: byUser, assigned: assigned, valid: rows.length > 0,
+          message: rows.length ? 'Adds up' : 'Enter an amount', hint: '',
+        };
+      }
+      return SW.computeSplit(sp.mode, e.amountPaise, people.ids, {
+        included: sp.included, exact: sp.exact, percent: {}, shares: {}, adjust: {},
+        rounding: rounding, payerId: rule.payer_id,
+      });
+    }
+
+    function inSplit(result) {
+      return people.ids.filter(function (id) { return (result.byUser[id] || 0) > 0; });
+    }
+
+    // The first change starts from what is on screen, so nothing jumps.
+    function touch() {
+      if (sp.touched) return;
+      const now = currentSplit().byUser;
+      people.ids.forEach(function (id) {
+        sp.exact[id] = now[id] || 0;
+        sp.included[id] = (now[id] || 0) > 0;
+      });
+      sp.touched = true;
+    }
+
+    function renderSplit() {
+      const result = currentSplit();
+      const blurb = !sp.touched && MODE_WORDS[rule.split_mode]
+        ? 'Split by ' + MODE_WORDS[rule.split_mode] + ', shown here as amounts. ' +
+          'It stays that way unless you change who is in or what they owe.'
+        : sp.mode === 'equal'
+          ? 'Tap a person to put them in or take them out.'
+          : 'Give each person their amount. Anyone left on nothing is not in it.';
+
+      $('rec-e-split').innerHTML =
+        '<div class="split-modes" role="group" aria-label="How to split">' +
+          [['equal', 'Equally'], ['exact', 'Exact amounts']].map(function (m) {
+            const on = m[0] === sp.mode;
+            return '<button type="button" data-rec-mode="' + m[0] + '"' +
+              (on ? ' class="is-on"' : '') + ' aria-pressed="' + on + '">' +
+              m[1] + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="split-blurb">' + esc(blurb) + '</div>' +
+        '<div class="split-list">' +
+          people.ids.map(function (id) { return personRow(id, result); }).join('') +
+        '</div>' +
+        '<div class="split-foot" id="rec-e-split-foot">' + footHtml(result) + '</div>';
+    }
+
+    function personRow(id, result) {
+      const p = SW.person(id);
+      const amount = result.byUser[id] || 0;
+      const gone = people.gone.indexOf(id) > -1;
+      const name = (id === SW.ledger.me ? 'You' : p.full_name) +
+                   (id === rule.payer_id ? ' · pays' : '');
+      const label = '<span class="sp-name">' + esc(name) +
+        (gone
+          ? '<span class="sp-note">' +
+              (rule.group_id ? 'No longer in the group' : 'No longer a friend') + '</span>'
+          : '') +
+        '</span>';
+      const avatar = SW.avatar(id, p.avatar_emoji);
+
+      if (sp.mode === 'equal') {
+        // Ticked is what was chosen, even while there is no amount to share.
+        const on = sp.touched ? sp.included[id] !== false : amount > 0;
+        return '<button type="button" class="split-person is-toggle ' +
+            (on ? 'is-on' : 'is-off') + '" data-rec-toggle="' + esc(id) + '" ' +
+            'role="checkbox" aria-checked="' + on + '">' +
+          avatar + label +
+          '<span class="sp-fixed">' + (on ? SW.money(amount) : '—') + '</span>' +
+          '<span class="sp-check"><svg aria-hidden="true"><use href="#ic-check"/></svg></span>' +
+        '</button>';
+      }
+
+      return '<div class="split-person">' + avatar + label +
+        '<span class="sp-amount"><span class="cur">₹</span>' +
+        '<input type="text" inputmode="decimal" autocomplete="off" ' +
+          'data-rec-exact="' + esc(id) + '" ' +
+          'value="' + (amount ? SW.rupees(amount) : '') + '" placeholder="0.00" ' +
+          'aria-label="Amount for ' + esc(id === SW.ledger.me ? 'you' : p.full_name) + '">' +
+        '</span>' +
+      '</div>';
+    }
+
+    function footHtml(result) {
+      const issue = issueFor(rule.group_id, inSplit(result), payerIdsOf(rule), false);
+      const ok = result.valid && !issue;
+      return '<span class="sf-state ' + (ok ? 'is-ok' : 'is-off') + '">' +
+          esc(issue ? 'Cannot post yet' : result.message) +
+          (rounding === 'rupee' ? ' · whole rupees' : '') + '</span>' +
+        '<span class="sf-total">' + esc(result.hint ||
+          SW.money(result.assigned || 0) + ' of ' + SW.money(e.amountPaise)) + '</span>';
+    }
+
     function paint() {
+      // Any change answers whatever a refused save complained about.
+      SW.setError('rec-e-error', '');
       const anchor = e.pickingDay ? 'day' : SW.monthAnchor(e.day);
       document.querySelectorAll('[data-rec-cadence]').forEach(function (b) {
         const on = b.getAttribute('data-rec-cadence') === e.cadence;
@@ -370,12 +563,20 @@ window.SW = window.SW || {};
         ' as “' + name + '” ' + (e.date === todayIso() ? 'today' : 'on ' + SW.formatDate(e.date)) +
         ', then “' + thenName + '” on ' + SW.formatDate(then) + '.';
 
-      if (e.amountPaise !== original && (rule.splits || []).length > 1) {
+      const result = currentSplit();
+      if (sp.touched) {
+        const n = inSplit(result).length;
+        if (result.valid && n) {
+          out += ' Split ' + (sp.mode === 'equal' ? 'equally ' : '') + 'between ' +
+                 n + (n === 1 ? ' person.' : ' people.');
+        }
+      } else if (e.amountPaise !== original && (rule.splits || []).length > 1) {
         out += rule.split_mode === 'equal'
           ? ' Still split equally.'
           : ' Everyone’s share changes in proportion.';
       }
-      return out;
+      const issue = issueFor(rule.group_id, inSplit(result), payerIdsOf(rule), false);
+      return out + (issue ? ' ' + issue : '');
     }
 
     function wire() {
@@ -398,7 +599,22 @@ window.SW = window.SW || {};
       SW.wireAmountInput(amount, document.querySelector('#rec-e-calcbar .calc-keys'));
       amount.addEventListener('input', function () {
         const total = SW.evalAmount(amount.value);
+        const was = e.amountPaise;
         e.amountPaise = total === null ? 0 : total;
+        // Exact amounts that added up to the old total are carried to the
+        // new one in proportion; ones still being worked out are left alone.
+        if (sp.touched && sp.mode === 'exact' && e.amountPaise > 0) {
+          const weights = {};
+          let sum = 0;
+          people.ids.forEach(function (id) {
+            if (sp.exact[id] > 0) { weights[id] = sp.exact[id]; sum += sp.exact[id]; }
+          });
+          if (sum > 0 && sum === was) {
+            const moved = SW.prorate(e.amountPaise, weights);
+            people.ids.forEach(function (id) { sp.exact[id] = moved[id] || 0; });
+          }
+        }
+        renderSplit();
         const sum = SW.isExpression(amount.value);
         calc.hidden = !sum;
         if (sum) {
@@ -478,6 +694,54 @@ window.SW = window.SW || {};
         paint();
       });
 
+      const split = $('rec-e-split');
+      split.addEventListener('click', function (ev) {
+        const modeBtn = ev.target.closest('[data-rec-mode]');
+        if (modeBtn) {
+          const next = modeBtn.getAttribute('data-rec-mode');
+          if (next === sp.mode && sp.touched) return;
+          const now = currentSplit().byUser;
+          touch();
+          if (next === 'exact') {
+            // Start from the equal shares as they stand.
+            people.ids.forEach(function (id) { sp.exact[id] = now[id] || 0; });
+          } else {
+            // Everyone who had an amount is in; if nobody had, everyone
+            // still allowed is.
+            const anyone = people.ids.some(function (id) { return (now[id] || 0) > 0; });
+            people.ids.forEach(function (id) {
+              sp.included[id] = anyone ? (now[id] || 0) > 0 : people.gone.indexOf(id) === -1;
+            });
+          }
+          sp.mode = next;
+          renderSplit();
+          paint();
+          return;
+        }
+
+        const row = ev.target.closest('[data-rec-toggle]');
+        if (!row) return;
+        touch();
+        const id = row.getAttribute('data-rec-toggle');
+        sp.included[id] = sp.included[id] === false;
+        renderSplit();
+        paint();
+      });
+
+      // Typing an amount updates the footer and the preview, not the rows,
+      // so the field being typed in keeps its focus.
+      split.addEventListener('input', function (ev) {
+        const input = ev.target.closest('[data-rec-exact]');
+        if (!input) return;
+        const clean = SW.cleanAmountText(input.value);
+        if (clean !== input.value) input.value = clean;
+        touch();
+        sp.exact[input.getAttribute('data-rec-exact')] = SW.evalAmount(clean) || 0;
+        $('rec-e-split-foot').innerHTML = footHtml(currentSplit());
+        paint();
+      });
+
+      renderSplit();
       paint();
     }
 
@@ -497,9 +761,24 @@ window.SW = window.SW || {};
         active: e.active,
       };
 
-      // The stored shares were for the old amount, and create_expense
-      // refuses shares that do not add up to the total.
-      if (e.amountPaise !== original) {
+      // Nothing is saved that would fail to post: see issueFor.
+      const result = currentSplit();
+      const issue = issueFor(rule.group_id, inSplit(result), payerIdsOf(rule), false);
+      if (issue) return fail(issue);
+
+      if (sp.touched) {
+        if (!result.valid) return fail(result.message + '.');
+        const byUser = {};
+        inSplit(result).forEach(function (id) { byUser[id] = result.byUser[id]; });
+        if (!Object.keys(byUser).length) return fail('Nobody has been given a share yet.');
+        patch.splits = SW.splitsPayload(byUser);
+        patch.split_mode = sp.mode;
+        if (e.amountPaise !== original && rule.payers && rule.payers.length) {
+          patch.payers = SW.rescaleRows(rule.payers, e.amountPaise, {});
+        }
+      } else if (e.amountPaise !== original) {
+        // The stored shares were for the old amount, and create_expense
+        // refuses shares that do not add up to the total.
         patch.splits = SW.rescaleRows(rule.splits, e.amountPaise, {
           equal: rule.split_mode === 'equal',
           rounding: group && group.rounding,

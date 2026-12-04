@@ -2,7 +2,8 @@
 //
 // Repeating expenses: where a new rule's first repeat lands and what it is
 // called, the start and the end of the month, where a paused rule picks up,
-// and how a changed amount carries its shares with it.
+// how a changed amount carries its shares with it, and who a rule may be
+// split between.
 //
 // The posting loop below is a copy of run_due_recurring()'s, step for step:
 // post the rule's description on its date, step the date, then move the
@@ -177,6 +178,30 @@ for (let i = 0; i < 2000; i++) {
   if (sum(got) !== total) off++;
 }
 check('2,000 random rescales all land on the total exactly', off, 0);
+
+console.log('\n--- who a rule may split between ---');
+// Exactly who create_expense() accepts: the group's members, or you and your
+// friends. Anyone else on the rule is listed, and named as gone.
+const L = { me: 'me', friendIds: ['asha', 'ravi'],
+            members: { flat: ['me', 'asha', 'neel'] } };
+check('a group rule offers the group, you first',
+  SW.ruleSplitPeople(L, 'flat', ['asha', 'me']),
+  { ids: ['me', 'asha', 'neel'], gone: [] });
+check('somebody who left the group is still listed, and named',
+  SW.ruleSplitPeople(L, 'flat', ['me', 'ravi']),
+  { ids: ['me', 'ravi', 'asha', 'neel'], gone: ['ravi'] });
+check('a rule outside a group offers you and your friends',
+  SW.ruleSplitPeople(L, null, ['me', 'asha']),
+  { ids: ['me', 'asha', 'ravi'], gone: [] });
+check('an unfriended person is gone',
+  SW.ruleSplitPeople(L, null, ['me', 'neel']),
+  { ids: ['me', 'neel', 'asha', 'ravi'], gone: ['neel'] });
+check('a group you have left offers nobody, and you are gone from it',
+  SW.ruleSplitPeople(L, 'old', ['me', 'asha']),
+  { ids: ['me', 'asha'], gone: ['me', 'asha'] });
+check('you are not added to a group you are not in',
+  SW.ruleSplitPeople({ me: 'me', friendIds: [], members: { g: ['x', 'y'] } }, 'g', ['x']),
+  { ids: ['x', 'y'], gone: [] });
 
 console.log('\n' + (fails ? fails + ' FAILURE(S)' : 'all checks passed'));
 process.exit(fails ? 1 : 0);

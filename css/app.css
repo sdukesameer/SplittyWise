@@ -2530,6 +2530,33 @@ button.is-loading .spinner { display: block; }
 button.rec-open { cursor: pointer; }
 button.rec-open:hover .rec-title { color: var(--teal); }
 
+/* A rule that would fail to post says so on its row. */
+.rec-warn {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--owe);
+}
+
+/* The rule editor's equal rows are buttons, so they reach the keyboard. */
+.split-list button.split-person {
+  width: 100%;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.split-list button.split-person:first-child { border-top: 0; }
+.sp-note {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--owe);
+}
+
 .rec-preview {
   margin: 0;
   font-size: 13.5px;

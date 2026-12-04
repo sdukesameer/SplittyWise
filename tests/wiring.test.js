@@ -1433,6 +1433,24 @@ check('and a write RLS silently refused is reported, not toasted as done',
   (rec.match(/\.select\('id'\)/g) || []).length >= 3 && /notYours\(rule\)/.test(rec));
 check('only the creator gets the controls',
   /r\.created_by === me/.test(rec) && /created_by'\)/.test(rec));
+check('who is in the split can be changed, equally or by exact amounts',
+  /data-rec-toggle=/.test(rec) && /data-rec-exact=/.test(rec) && /data-rec-mode=/.test(rec) &&
+  /patch\.splits = SW\.splitsPayload\(byUser\)/.test(rec) &&
+  /patch\.split_mode = sp\.mode/.test(rec) &&
+  /SW\.computeSplit\(sp\.mode, e\.amountPaise, people\.ids,/.test(rec));
+check('the people offered are the ones create_expense accepts',
+  /SW\.ruleSplitPeople\(SW\.ledger, rule\.group_id/.test(rec) &&
+  /ledger\.members\[groupId\]/.test(js['js/balances.js']) &&
+  /\[me\]\.concat\(ledger\.friendIds/.test(js['js/balances.js']) &&
+  /not sw\.is_group_member\(p_group_id, u\)/.test(schema) &&
+  /not sw\.are_friends\(me, u\)/.test(schema));
+// run_due_recurring posts every due rule in one call with no per-rule
+// handler, so one rule naming somebody it may not stops all of them.
+check('a split that could not post is refused, and flagged on its row',
+  /const issue = issueFor\(rule\.group_id, inSplit\(result\), payerIdsOf\(rule\), false\);\s*\n\s*if \(issue\) return fail\(issue\);/.test(rec) &&
+  /class="rec-warn"/.test(rec) && /\.rec-warn \{/.test(css));
+check('an untouched percentage split keeps its mode',
+  /if \(sp\.touched\) \{[\s\S]{0,900}\} else if \(e\.amountPaise !== original\)/.test(rec));
 check('start and end of the month are the 1st and the 31st',
   /SW\.MONTH_START = 1;/.test(js['js/balances.js']) &&
   /SW\.MONTH_END = 31;/.test(js['js/balances.js']) &&

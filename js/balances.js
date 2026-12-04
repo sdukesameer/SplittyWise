@@ -864,6 +864,34 @@ window.SW = window.SW || {};
     };
   };
 
+  // Who a repeating rule may split between: everyone in its group, or you
+  // and your friends — exactly what create_expense() accepts when the rule
+  // posts. Anyone already on the rule is listed as well, even after leaving
+  // the group or being unfriended, so they can be seen and taken out.
+  // `gone` names them: run_due_recurring posts every due rule in one go, so
+  // a single rule naming somebody it may not stops all of them posting.
+  //
+  // ledger: { me, friendIds, members: { groupId: [ids] } }
+  // Returns { ids: [me, then the rule's people, then everyone else allowed],
+  //           gone: [ids on the rule who may not be] }.
+  SW.ruleSplitPeople = function (ledger, groupId, currentIds) {
+    const me = ledger.me;
+    const allowed = groupId
+      ? (ledger.members[groupId] || []).slice()
+      : [me].concat(ledger.friendIds || []);
+    const ids = [];
+    const add = function (id) { if (id && ids.indexOf(id) === -1) ids.push(id); };
+
+    if (allowed.indexOf(me) > -1 || (currentIds || []).indexOf(me) > -1) add(me);
+    (currentIds || []).forEach(add);
+    allowed.forEach(add);
+
+    return {
+      ids: ids,
+      gone: ids.filter(function (id) { return allowed.indexOf(id) === -1; }),
+    };
+  };
+
   // A rule's amount changed, so its stored shares change with it and still
   // land on the total to the paise. An equal split stays equal between the
   // same people. Any other split keeps its proportions: that is exactly what

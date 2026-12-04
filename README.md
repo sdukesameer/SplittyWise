@@ -125,9 +125,13 @@ A monthly expense can repeat on its own date, at the start of every month,
 or at the end of every month — the last day, whatever it is: rent started
 with "end of month" on 30 August posts on 30 September, 31 October and 28
 February. Under Account → Repeating expenses, tapping a rule changes its
-name, amount, cadence, day and next date, or pauses or stops it; a new
-amount carries everyone's share with it. Whoever set a rule up is the only
-one who can change it.
+name, amount, cadence, day and next date, who is in the split and what each
+owes (equally or by exact amounts), or pauses or stops it; a new amount
+carries everyone's share with it. Whoever set a rule up is the only one who
+can change it. A rule naming somebody who has since left its group, or is no
+longer a friend, says so on its row and cannot be saved until they are taken
+out — posting it would fail, and with it every other rule of yours due that
+day.
 
 The add form asks what an expense was for before how much. The amount takes
 digits and + − × ÷ only: letters never get into it, and the phone shows its
@@ -178,7 +182,7 @@ Twenty-two suites, no database and no browser needed:
 | `payers.test.js` | Multiple payers: one payer still behaves identically, and several net into the fewest transfers |
 | `history.test.js` | Folding away settled history, shared groups, and scoping charts and exports by group, friend and month |
 | `upi.test.js` | UPI link building, and recurrence dates that must not drift |
-| `recurring.test.js` | Start and end of the month through short months and a leap year, the first repeat already named for its own month, where a paused rule picks up, and a new amount landing every share on the total |
+| `recurring.test.js` | Start and end of the month through short months and a leap year, the first repeat already named for its own month, where a paused rule picks up, a new amount landing every share on the total, and who a rule may be split between |
 | `templates.test.js` | Templates built from habit, and what is deliberately left out |
 | `rounding.test.js` | Whole-rupee rounding still landing on the total, and inferring a group's usual people |
 | `voice.test.js` | Spoken amounts in words as well as digits, and never inventing one |
