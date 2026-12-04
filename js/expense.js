@@ -44,6 +44,7 @@ window.SW = window.SW || {};
       adjust: {},            // userId -> paise owed on top
       note: '',              // typed, or written by the itemised scanner
       repeat: null,          // 'weekly' | 'monthly' | 'yearly'
+      repeatAnchor: null,    // monthly only: 'start' | 'end' | null for the date's own day
       category: null,        // null means derive it from the icon
     };
   }
@@ -140,27 +141,33 @@ window.SW = window.SW || {};
 
           (f.id ? '' : templateChips()) +
 
-          '<div class="amount-row">' +
+          // What it was for comes first, then how much: the order people
+          // say it in, and the icon sits with the words it is guessed from.
+          '<div class="desc-row">' +
             '<button type="button" class="emoji-btn" id="exp-f-emoji" ' +
                     'aria-label="Change the icon">' + esc(f.emoji) + '</button>' +
-            '<span class="amount-field">' +
-              '<span class="cur">₹</span>' +
-              '<input class="amount-input" id="exp-f-amount" type="text" ' +
-                     'inputmode="text" placeholder="0.00" ' +
-                     'value="' + esc(f.amountText) + '" aria-label="Amount, ' +
-                     'or a sum like 240+80*2">' +
-            '</span>' +
-          '</div>' +
-          '<div class="calc-hint" id="exp-f-calc" hidden></div>' +
-
-          '<div class="field" style="flex-direction:row;align-items:center;gap:8px">' +
             '<input class="input" id="exp-f-desc" type="text" maxlength="80" ' +
+                   'enterkeyhint="next" ' +
                    'placeholder="What was it for?" value="' + esc(f.description) + '" ' +
                    'aria-label="Description">' +
             (SW.voiceAvailable
               ? '<button type="button" class="mic-btn" id="exp-f-mic" ' +
                 'aria-label="Say it instead">🎙</button>'
               : '') +
+          '</div>' +
+
+          '<div class="amount-row">' +
+            '<span class="amount-field">' +
+              '<span class="cur">₹</span>' +
+              '<input class="amount-input" id="exp-f-amount" type="text" ' +
+                     'inputmode="decimal" placeholder="0.00" ' +
+                     'value="' + esc(f.amountText) + '" aria-label="Amount, ' +
+                     'or a sum like 240+80*2">' +
+            '</span>' +
+          '</div>' +
+          '<div class="calc-bar" id="exp-f-calcbar">' +
+            '<div class="calc-hint" id="exp-f-calc" hidden></div>' +
+            SW.amountKeysHtml() +
           '</div>' +
 
           '<div class="picker-group">' +
@@ -228,7 +235,7 @@ window.SW = window.SW || {};
     }
     if (shows('repeat')) {
       out += pickerRow('exp-f-repeat', 'Repeats',
-        f.repeat ? SW.cadenceLabel(f.repeat) : 'Never', !f.repeat);
+        f.repeat ? repeatLabel() : 'Never', !f.repeat);
     }
     // Shown whenever the row is enabled, and always when this expense
     // already has an itemisation — hiding the row under Account must not
@@ -298,6 +305,10 @@ window.SW = window.SW || {};
 
     const calc = document.getElementById('exp-f-calc');
 
+    // First, so the listener below only ever sees digits and signs.
+    SW.wireAmountInput(amount,
+      document.querySelector('#exp-f-calcbar .calc-keys'));
+
     amount.addEventListener('input', function () {
       f.amountText = amount.value;
 
@@ -318,11 +329,30 @@ window.SW = window.SW || {};
 
     // Leaving the field settles the sum into the number it came to.
     amount.addEventListener('blur', function () {
+      // Not while a sign key is being tapped: that is a sum still going.
+      if (amount.hasAttribute('data-keep-sum')) return;
       if (f.amountPaise > 0 && SW.isExpression(amount.value)) {
         f.amountText = SW.rupees(f.amountPaise);
         amount.value = f.amountText;
         calc.hidden = true;
       }
+    });
+
+    // Enter in the description moves on to the amount rather than saving a
+    // form that has no amount yet. Registered before the sheet's own
+    // Enter-to-confirm on its first input, which this stops.
+    desc.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      amount.focus();
+    });
+    // And Enter in the amount saves, as it did when the amount came first.
+    amount.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const ok = document.getElementById('sheet-confirm');
+      if (ok) ok.click();
     });
 
     desc.addEventListener('input', function () {
@@ -449,7 +479,9 @@ window.SW = window.SW || {};
 
     if (!f.emojiManual && f.description) f.emoji = SW.guessEmoji(f.description);
     renderSplit();
-    amount.focus();
+    // Whichever of the two is still empty, in the order they are asked.
+    if (!f.description) desc.focus();
+    else if (!f.amountPaise) amount.focus();
   }
 
   function splitState() {
@@ -870,18 +902,48 @@ window.SW = window.SW || {};
     });
   }
 
+  // The day a monthly rule lands on, as the form stands: the 1st, the last
+  // day, or the day of the expense's own date.
+  function repeatDay() {
+    if (f.repeatAnchor === 'start') return SW.MONTH_START;
+    if (f.repeatAnchor === 'end') return SW.MONTH_END;
+    return parseInt(String(f.date).slice(8, 10), 10);
+  }
+
+  function repeatLabel() {
+    return f.repeat === 'monthly'
+      ? SW.repeatLabel('monthly', repeatDay())
+      : SW.cadenceLabel(f.repeat);
+  }
+
+  // One tap, one list. Start and end of the month are monthly rules whose
+  // day is a place in the month rather than a date: the end is the 31st,
+  // which every month clamps to its own last day — 28 Feb, 30 Apr, 31 May.
   function openRepeatSheet() {
-    const options = [{ key: null, label: 'Never' }].concat(SW.CADENCES);
+    const dateDay = parseInt(String(f.date).slice(8, 10), 10);
+    const options = [
+      { key: '', label: 'Never' },
+      { key: 'weekly', label: SW.cadenceLabel('weekly') },
+      { key: 'monthly', label: 'Every month on the ' + SW.ordinalDay(dateDay) },
+      { key: 'monthly:start', label: 'Start of every month (the 1st)' },
+      { key: 'monthly:end', label: 'End of every month (the last day)' },
+      { key: 'yearly', label: SW.cadenceLabel('yearly') },
+    ];
+    const current = !f.repeat ? ''
+      : f.repeat === 'monthly' && f.repeatAnchor ? 'monthly:' + f.repeatAnchor
+      : f.repeat;
+
     SW.sheet({
       title: 'Repeats',
       rawBody:
         '<div class="split-blurb">The expense is added again on schedule, with ' +
-          'the same people and the same split. You can pause or stop it from ' +
-          'Account &rarr; Repeating expenses.</div>' +
+          'the same people and the same split. A month in its name moves with ' +
+          'it: rent named for August posts in September named for September. ' +
+          'Change, pause or stop it from Account &rarr; Repeating expenses.</div>' +
         '<div class="opt-list">' + options.map(function (o) {
           return '<button type="button" class="opt' +
-            ((o.key || null) === f.repeat ? ' is-on' : '') +
-            '" data-cadence="' + (o.key || '') + '">' + esc(o.label) +
+            (o.key === current ? ' is-on' : '') +
+            '" data-cadence="' + o.key + '">' + esc(o.label) +
             '<svg class="tick" width="19" height="19" aria-hidden="true">' +
             '<use href="#ic-check"/></svg></button>';
         }).join('') + '</div>',
@@ -890,7 +952,9 @@ window.SW = window.SW || {};
         document.querySelector('.opt-list').addEventListener('click', function (e) {
           const b = e.target.closest('[data-cadence]');
           if (!b) return;
-          f.repeat = b.getAttribute('data-cadence') || null;
+          const parts = (b.getAttribute('data-cadence') || '').split(':');
+          f.repeat = parts[0] || null;
+          f.repeatAnchor = parts[1] || null;
           SW.closeSheet();
         });
       },
@@ -1362,14 +1426,20 @@ window.SW = window.SW || {};
 
       if (error) throw error;
 
-      if (!f.id && f.repeat) await createRepeat(args);
+      const repeat = (!f.id && f.repeat) ? await createRepeat(args) : null;
 
       await SW.refreshLedger();
       if (SW.refreshUnread) SW.refreshUnread();
-      SW.toast(f.id
-        ? 'Expense updated'
-        : (f.repeat ? 'Added, and repeating ' + SW.cadenceLabel(f.repeat).toLowerCase()
+      // Naming the next one says the month in its title has moved on, which
+      // would otherwise first be noticed a month from now.
+      // A repeat that failed has already said so; do not talk over it.
+      if (f.id || !f.repeat || repeat) {
+        SW.toast(f.id
+          ? 'Expense updated'
+          : (repeat ? 'Added. Next: ' + repeat.description + ', ' +
+                      SW.formatDate(repeat.next_run)
                     : 'Expense added'), 'ok');
+      }
       f = null;
       return true;
     } catch (err) {
@@ -1384,14 +1454,16 @@ window.SW = window.SW || {};
     }
   }
 
-  // The rule posts the NEXT one; today's was just created directly.
+  // The rule posts the NEXT one; today's was just created directly. Its
+  // title is the next one's too — see SW.firstRepeat for why that matters.
   async function createRepeat(args) {
-    const day = parseInt(String(f.date).slice(8, 10), 10);
+    const first = SW.firstRepeat(f.date, f.repeat,
+      f.repeat === 'monthly' ? f.repeatAnchor : null, args.p_description);
     const { error } = await db.from('recurring_expenses').insert({
       group_id: args.p_group_id || null,
       payer_id: f.payerId,
       amount: args.p_amount,
-      description: args.p_description,
+      description: first.description,
       emoji: f.emoji,
       category: args.p_category,
       split_mode: f.mode,
@@ -1399,11 +1471,15 @@ window.SW = window.SW || {};
       payers: args.p_payers,
       notes: f.note || null,
       cadence: f.repeat,
-      day_of_month: f.repeat === 'monthly' ? day : null,
-      next_run: SW.nextOccurrence(f.date, f.repeat, day),
+      day_of_month: first.day_of_month,
+      next_run: first.next_run,
       created_by: SW.user.id,
     });
-    if (error) SW.toast('Saved, but the repeat did not: ' + error.message, 'error');
+    if (error) {
+      SW.toast('Saved, but the repeat did not: ' + error.message, 'error');
+      return null;
+    }
+    return first;
   }
 
   /* ======================= one expense's page ========================= */

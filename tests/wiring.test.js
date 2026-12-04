@@ -1390,7 +1390,8 @@ check('the client mirrors it for the preview',
   /SW\.shiftMonthWords\s*=/.test(js['js/balances.js']) &&
   /SW\.monthsBetween\s*=/.test(js['js/balances.js']));
 check('resuming a paused rule rolls the skipped months',
-  /SW\.monthsBetween\(rule\.next_run, patch\.next_run\)/.test(js['js/recurring.js']));
+  /SW\.firstDueFrom\(rule\.next_run,/.test(js['js/recurring.js']) &&
+  /SW\.monthsBetween\(rule\.next_run, next\)/.test(js['js/recurring.js']));
 check('the list says the month moves, and detects it by shifting',
   /shiftMonthWords\(r\.description, 1\) !== r\.description/.test(js['js/recurring.js']));
 check('there is only one list of month names on each side',
@@ -1407,6 +1408,50 @@ check('the year is shifted per run, not by one whole-string replace',
   /left\(chunk, 2\) in \('19', '20'\)/.test(schema));
 check('and digits are their own kind of run',
   /\^\[\^A-Za-z0-9\]\+/.test(schema));
+// The server posts a rule's description as it stands and only then rolls
+// it. The add form stored this month's title against next month's date, so
+// the first repeat of "Rent August" was posted in September as "Rent August".
+check('a new rule stores the NEXT title, not this one',
+  /SW\.firstRepeat\(/.test(js['js/expense.js']) &&
+  /description: first\.description/.test(js['js/expense.js']) &&
+  /SW\.shiftMonthWords\(description, SW\.monthsBetween\(dateIso, next\)\)/
+    .test(js['js/balances.js']));
+
+/* ---------------- 36. changing a repeating expense ---------------- */
+
+console.log('\n--- changing a repeating expense ---');
+const rec = js['js/recurring.js'];
+check('a rule can be opened, paused and stopped from its row',
+  /data-edit-rule=/.test(rec) && /data-toggle-rule=/.test(rec) && /data-drop-rule=/.test(rec));
+check('the editor changes name, amount, cadence, day, date and pause',
+  ['description: name', 'amount: SW.rupees(e.amountPaise)', 'cadence: e.cadence',
+   'day_of_month:', 'next_run: e.date', 'active: e.active']
+    .every(function (k) { return rec.includes(k); }));
+check('a new amount rescales the stored shares, payers too',
+  /patch\.splits = SW\.rescaleRows\(/.test(rec) && /patch\.payers = SW\.rescaleRows\(/.test(rec));
+check('and a write RLS silently refused is reported, not toasted as done',
+  (rec.match(/\.select\('id'\)/g) || []).length >= 3 && /notYours\(rule\)/.test(rec));
+check('only the creator gets the controls',
+  /r\.created_by === me/.test(rec) && /created_by'\)/.test(rec));
+check('start and end of the month are the 1st and the 31st',
+  /SW\.MONTH_START = 1;/.test(js['js/balances.js']) &&
+  /SW\.MONTH_END = 31;/.test(js['js/balances.js']) &&
+  // and both implementations clamp the 31st to the month's last day
+  /least\(coalesce\(p_day, extract\(day from p_from\)::int\), days_in\)/.test(schema) &&
+  /Math\.min\(want, daysIn\)/.test(js['js/balances.js']));
+check('the add form offers start and end of the month',
+  /'monthly:start'/.test(js['js/expense.js']) && /'monthly:end'/.test(js['js/expense.js']));
+
+console.log('\n--- the amount field ---');
+check('the add form asks what it was for before how much',
+  js['js/expense.js'].indexOf('id="exp-f-desc"') > -1 &&
+  js['js/expense.js'].indexOf('id="exp-f-desc"') < js['js/expense.js'].indexOf('id="exp-f-amount"'));
+check('both amount fields are filtered before their own listener runs',
+  /SW\.wireAmountInput\(amount,[\s\S]{0,120}amount\.addEventListener\('input'/.test(js['js/expense.js']) &&
+  /SW\.wireAmountInput\(amount,[\s\S]{0,120}amount\.addEventListener\('input'/.test(rec));
+check('and ask for the number pad, with the four signs beside it',
+  /inputmode="decimal"/.test(js['js/expense.js']) && /inputmode="decimal"/.test(rec) &&
+  /SW\.amountKeysHtml\s*=/.test(js['js/ui.js']) && /\.calc-keys button/.test(css));
 
 /* ---------------- 36. the itemisation, kept ---------------- */
 

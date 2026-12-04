@@ -253,7 +253,8 @@ button { font: inherit; color: inherit; }
 .form { display: flex; flex-direction: column; gap: 15px; }
 
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field label {
+.field label,
+.field .field-label {
   font-size: 12.5px;
   font-weight: 700;
   color: var(--muted);
@@ -1241,6 +1242,15 @@ button.is-loading .spinner { display: block; }
   gap: 12px;
   padding: 4px 0 2px;
 }
+
+/* What it was for, first: the icon, the words it is guessed from, and the
+   microphone, in one row above the amount. */
+.desc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.desc-row .input { flex: 1; min-width: 0; }
 
 .emoji-btn {
   flex: none;
@@ -2502,6 +2512,41 @@ button.is-loading .spinner { display: block; }
 }
 .rec-actions { display: flex; gap: 4px; flex: none; }
 
+/* The row itself opens the rule for changing; the pause and stop buttons
+   beside it stay one tap each. */
+.rec-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.rec-open { cursor: pointer; }
+button.rec-open:hover .rec-title { color: var(--teal); }
+
+.rec-preview {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.rec-preview:empty { display: none; }
+
+/* Chips laid out inside a form field rather than as a scrolling strip. */
+.split-modes.is-bare {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding: 0;
+  border-bottom: 0;
+}
+.switch-row.is-bare { padding: 4px 0; border-top: 0; }
+
 /* ==========================================================================
    Amount arithmetic, true black, accent choice
    ========================================================================== */
@@ -2515,6 +2560,32 @@ button.is-loading .spinner { display: block; }
   font-variant-numeric: tabular-nums;
 }
 .calc-hint.is-bad { color: var(--owe); font-weight: 700; }
+
+/* The total a sum comes to, and the four signs a number pad lacks. */
+.calc-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: -2px;
+}
+.calc-bar .calc-hint { flex: 1; min-width: 0; margin-top: 0; padding-left: 22px; }
+.calc-bar.is-flush .calc-hint { padding-left: 0; }
+.calc-keys { display: flex; gap: 6px; flex: none; margin-left: auto; }
+.calc-keys button {
+  width: 38px; height: 32px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.calc-keys button:hover { border-color: var(--teal); color: var(--teal); }
+.calc-keys button:active { transform: scale(0.94); }
 
 /* True black for OLED screens: only the grounds change, so contrast and the
    accent stay exactly as designed. */

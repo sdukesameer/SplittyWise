@@ -59,5 +59,25 @@ console.log('\n--- is it a sum, or just a number? ---');
     ' -> ' + got + (ok ? '' : '   want ' + c[1]));
 });
 
+console.log('\n--- what the field lets in as it is typed ---');
+// Only digits, a point and + - * / ( ) survive. A letter never reaches the
+// field, so "1e5" or "0x10" cannot even be typed, let alone mis-totalled.
+[['240+80*2', '240+80*2'], ['abc', ''], ['12a3', '123'], ['₹1,200', '1200'],
+ ['1 200.50', '1200.50'], ['2×3', '2*3'], ['10÷4', '10/4'], ['50−20', '50-20'],
+ ['(100+50)*2', '(100+50)*2'], ['1e5', '15'], ['0x10', '010'],
+ ['Rent 15000', '15000'], ['alert(1)', '(1)'], ['', ''], [null, '']]
+  .forEach(function (c) {
+    const got = SW.cleanAmountText(c[0]);
+    const ok = got === c[1];
+    if (!ok) fails++;
+    console.log((ok ? '  PASS  ' : '  FAIL  ') + JSON.stringify(c[0]).padEnd(14) +
+      ' -> ' + JSON.stringify(got) + (ok ? '' : '   want ' + JSON.stringify(c[1])));
+  });
+
+// Anything cleaned is something evalAmount accepts or refuses on its own
+// terms; cleaning never turns a refusal into a different total.
+check(SW.cleanAmountText('2×3+4'), 1000);
+check(SW.cleanAmountText('₹1,200'), 120000);
+
 console.log('\n' + (fails ? fails + ' FAILURE(S)' : 'all checks passed'));
 process.exit(fails ? 1 : 0);

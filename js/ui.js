@@ -108,6 +108,69 @@ window.SW = window.SW || {};
     btn.disabled = !!on;
   };
 
+  /* ---- amount fields --------------------------------------------------- */
+
+  // A phone's number pad has digits and a point but no + − × ÷, and a
+  // letter keyboard lets letters in. So the field asks for the number pad,
+  // and these four keys sit under it to make a sum with.
+  SW.amountKeysHtml = function () {
+    return '<span class="calc-keys" role="group" aria-label="Add a sign">' +
+      [['+', 'plus'], ['-', 'minus'], ['*', 'times'], ['/', 'divided by']]
+        .map(function (k) {
+          return '<button type="button" data-calc-key="' + k[0] + '" ' +
+            'aria-label="' + k[1] + '">' +
+            ({ '+': '+', '-': '−', '*': '×', '/': '÷' })[k[0]] + '</button>';
+        }).join('') +
+      '</span>';
+  };
+
+  // Call before the field's own input listener, so that listener only ever
+  // sees what survived. Whatever is typed or pasted is cut down to digits,
+  // a point and + - * / ( ), keeping the caret where the person left it.
+  //
+  // While a sign key is being pressed the field carries data-keep-sum, so a
+  // blur handler that settles a sum into its total can leave it alone.
+  SW.wireAmountInput = function (input, keys) {
+    if (!input) return;
+    input.setAttribute('inputmode', 'decimal');
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('autocorrect', 'off');
+    input.setAttribute('autocapitalize', 'off');
+    input.setAttribute('spellcheck', 'false');
+
+    input.addEventListener('input', function () {
+      const raw = input.value;
+      const clean = SW.cleanAmountText(raw);
+      if (clean === raw) return;
+      const at = input.selectionStart == null
+        ? clean.length
+        : SW.cleanAmountText(raw.slice(0, input.selectionStart)).length;
+      input.value = clean;
+      try { input.setSelectionRange(at, at); } catch (e) { /* not focused */ }
+    });
+
+    if (!keys) return;
+    keys.addEventListener('pointerdown', function (e) {
+      if (!e.target.closest('[data-calc-key]')) return;
+      // Keeps the focus, and the keyboard, on the field.
+      e.preventDefault();
+      input.setAttribute('data-keep-sum', '1');
+    });
+    keys.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-calc-key]');
+      if (!b) return;
+      const key = b.getAttribute('data-calc-key');
+      const v = input.value;
+      const s = input.selectionStart == null ? v.length : input.selectionStart;
+      const end = input.selectionEnd == null ? v.length : input.selectionEnd;
+      input.value = v.slice(0, s) + key + v.slice(end);
+      input.focus();
+      try { input.setSelectionRange(s + 1, s + 1); } catch (err) { /* ignore */ }
+      input.removeAttribute('data-keep-sum');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
   /* ---- field errors ---------------------------------------------------- */
 
   SW.setError = function (id, message) {

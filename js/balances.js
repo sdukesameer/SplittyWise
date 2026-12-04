@@ -520,6 +520,19 @@ window.SW = window.SW || {};
     return Math.round(result * 100);
   };
 
+  // What the amount field lets through as it is typed or pasted: digits, a
+  // decimal point, + - * / and brackets. Nothing else gets in, so a stray
+  // letter cannot sit in the field looking like part of an amount. The ×, ÷
+  // and − a phone keyboard offers become the * / - a sum is made of; commas,
+  // spaces and ₹ are dropped, as evalAmount would have dropped them anyway.
+  SW.cleanAmountText = function (text) {
+    return String(text == null ? '' : text)
+      .replace(/×/g, '*')
+      .replace(/÷/g, '/')
+      .replace(/[−–]/g, '-')
+      .replace(/[^0-9.+\-*/()]/g, '');
+  };
+
   // True when the text is a sum rather than a plain number, so the form can
   // show the total it works out to.
   SW.isExpression = function (text) {
@@ -772,6 +785,112 @@ window.SW = window.SW || {};
   SW.cadenceLabel = function (key) {
     const found = SW.CADENCES.filter(function (c) { return c.key === key; })[0];
     return found ? found.label : 'Never';
+  };
+
+  // A monthly rule's day_of_month, with two values that read as places in
+  // the month rather than dates. 1 is the start. 31 is the end: both
+  // next_occurrence() and SW.nextOccurrence clamp the day to the month's
+  // length, so asking for the 31st lands on 31 Jan, 28 Feb, 31 Mar, 30 Apr —
+  // the last day, every month, with nothing new in the schema.
+  SW.MONTH_START = 1;
+  SW.MONTH_END = 31;
+
+  SW.daysInMonth = function (year, month) {
+    return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  };
+
+  // 'start', 'end', or 'day' for any other date in the month.
+  SW.monthAnchor = function (day) {
+    const d = parseInt(day, 10) || 0;
+    if (d === SW.MONTH_START) return 'start';
+    if (d >= SW.MONTH_END) return 'end';
+    return 'day';
+  };
+
+  // What a rule says about itself in the list: "End of every month",
+  // "Every month on the 15th", or just the cadence for weekly and yearly.
+  SW.repeatLabel = function (cadence, day) {
+    if (cadence !== 'monthly' || !day) return SW.cadenceLabel(cadence);
+    const anchor = SW.monthAnchor(day);
+    if (anchor === 'start') return 'Start of every month';
+    if (anchor === 'end') return 'End of every month';
+    return 'Every month on the ' + SW.ordinalDay(day);
+  };
+
+  // The same month, on the rule's day: the 1st, the last day, or the wanted
+  // day clamped to how long the month is.
+  SW.onDayOfMonth = function (iso, day) {
+    const p = String(iso).split('-').map(Number);
+    const want = parseInt(day, 10) || p[2];
+    return p[0] + '-' + pad(p[1]) + '-' + pad(Math.min(want, SW.daysInMonth(p[0], p[1])));
+  };
+
+  // The first of a rule's dates on or after today, walked along the rule's
+  // own rhythm from where it stood: a weekly rule keeps its weekday, a
+  // monthly one its day. For a paused rule coming back — nothing it missed
+  // is posted, and the one still to come this month is not skipped either.
+  // (Stepping once from today would have: resumed on 4 Dec, an end-of-month
+  // rule would have jumped straight to 31 Jan.)
+  SW.firstDueFrom = function (nextIso, cadence, day, todayIso) {
+    let d = nextIso;
+    let guard = 0;
+    while (d < todayIso && guard < 2000) {
+      d = SW.nextOccurrence(d, cadence, day);
+      guard++;
+    }
+    return d;
+  };
+
+  // What the add form stores when an expense starts repeating. The expense
+  // just added is this period's; the rule holds the NEXT one — its date and
+  // the title it will post under. The title has to be moved now: the server
+  // posts the rule's description as it stands and only then rolls it on, so
+  // storing "Rent August" against a September date would post "Rent August"
+  // in September and stay a month behind from then on.
+  //
+  // anchor: 'start' | 'end' | 'day' (or null), for monthly rules only.
+  SW.firstRepeat = function (dateIso, cadence, anchor, description) {
+    let day = null;
+    if (cadence === 'monthly') {
+      day = anchor === 'start' ? SW.MONTH_START
+          : anchor === 'end' ? SW.MONTH_END
+          : parseInt(String(dateIso).slice(8, 10), 10);
+    }
+    const next = SW.nextOccurrence(dateIso, cadence, day);
+    return {
+      day_of_month: day,
+      next_run: next,
+      description: SW.shiftMonthWords(description, SW.monthsBetween(dateIso, next)),
+    };
+  };
+
+  // A rule's amount changed, so its stored shares change with it and still
+  // land on the total to the paise. An equal split stays equal between the
+  // same people. Any other split keeps its proportions: that is exactly what
+  // a percentage meant, and the nearest honest reading of exact amounts or
+  // shares at a different total. A cash group rounds to whole rupees again,
+  // with the payer absorbing the drift, as it does when the form saves.
+  //
+  // rows: [{ user_id, amount }] as stored. Returns the same shape, without
+  // anyone left on nothing.
+  SW.rescaleRows = function (rows, totalPaise, opts) {
+    opts = opts || {};
+    const ids = (rows || []).map(function (r) { return r.user_id; });
+    if (!ids.length) return [];
+
+    let byUser;
+    if (opts.equal) {
+      byUser = SW.splitEquallyAmong(totalPaise, ids);
+    } else {
+      const weights = {};
+      rows.forEach(function (r) { weights[r.user_id] = SW.toPaise(r.amount); });
+      byUser = SW.prorate(totalPaise, weights);
+    }
+    if (opts.rounding === 'rupee') SW.applyRounding(byUser, ids, totalPaise, opts.payerId);
+
+    return ids
+      .filter(function (id) { return byUser[id] > 0; })
+      .map(function (id) { return { user_id: id, amount: SW.rupees(byUser[id]) }; });
   };
 
   /* ======================= generated avatars ========================== */
