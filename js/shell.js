@@ -36,6 +36,7 @@ window.SW = window.SW || {};
     recurring:        { tab: 'account',  action: null,           summary: false, chrome: false, fab: false },
     categories:       { tab: 'account',  action: null,           summary: false, chrome: false, fab: false },
     trash:            { tab: 'account',  action: null,           summary: false, chrome: false, fab: false },
+    help:             { tab: 'account',  action: null,           summary: false, chrome: false, fab: false },
   };
 
   // Views register their renderer here; showView calls it on every entry.

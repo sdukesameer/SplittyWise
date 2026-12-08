@@ -108,6 +108,15 @@ instead of being guessed at. Things you enter twice become one-tap
 templates. Categories are yours to add, and any of them can carry a monthly
 cap. People and groups can have a photo, kept under 100 KB.
 
+The description field suggests what you have called things before, and
+picking one fills its last amount, icon and people where the form is still
+empty. Adding the same amount on the same day with the same people (or
+group) asks *Already added?* once before it goes in. **Account → Help** (or
+**?** anywhere) explains each feature with a button that goes to it, plus a
+first-five-minutes list; an admin also sees *Site setup*, which checks this
+deploy live: new accounts, the database jobs, the receipt readers and the
+push keys.
+
 Splits can round to whole rupees for a group that settles in cash, and an
 uneven split you agreed once can be saved and reused. A group that always
 splits the same way opens that way. Deleting is recoverable for thirty days,
@@ -176,7 +185,7 @@ it also checks that the same signup without a pass is turned away.
 `./scripts/db attack` checks that a pass does nothing for a real address,
 after it expires, or for a banned one.
 
-Twenty-two suites, no database and no browser needed:
+Twenty-four suites, no database and no browser needed:
 
 | Suite | Covers |
 |---|---|
@@ -186,6 +195,8 @@ Twenty-two suites, no database and no browser needed:
 | `emoji.test.js` | Description-to-icon guessing and rule precedence |
 | `prorate.test.js` | Fees allocated by order size, landing on the total exactly |
 | `scan.test.js` | Receipt parsing from realistic OCR output — including a real Blinkit screenshot where every ₹ was read as a "2" — and itemised splits |
+| `receipttext.test.mjs` | OCR.space's plain text turned into items and fees: pack sizes skipped, the struck-out MRP ignored, totals and order ids dropped, overlapping screenshots counted once |
+| `entry.test.js` | What the description field suggests, and when adding an expense asks "Already added?": same amount, day and people (or group), never the one being edited |
 | `scanfn.test.mjs` | The receipt reader function, actually called: a retired model name is not a dead end, quota and a bad key fall back rather than stranding the scan, and rupees land as integer paise |
 | `notifymail.test.mjs` | The email webhook, actually called: a repeat of the last mail is dropped while anything else gets through, one webhook delivered twice sends once, a refused send puts its claim back, and nothing reaches somebody who did not opt in |
 | `notifypush.test.mjs` | Phone notifications: what is sent decrypts on a simulated phone, the VAPID signature verifies, a webhook delivered twice buzzes once, dead devices are removed, muted types and your own actions send nothing |
@@ -832,6 +843,21 @@ in turn, so one being out of quota does not end the scan:
 Gemini alone is plenty for a household. The rest are there so a spent free
 tier is an inconvenience rather than a dead scanner.
 
+**Last resort — OCR.space.** Set `OCR_SPACE_API_KEY` (free key at
+[ocr.space/ocrapi/freekey](https://ocr.space/ocrapi/freekey), no card) and,
+when every model above has failed, the scanner asks OCR.space in a second
+request with its own time budget. It returns text, not rows:
+`netlify/lib/receipttext.mjs` turns the lines into items and fees, takes the
+smaller price where an MRP is struck through, and skips totals, order ids and
+pack sizes. It is character recognition, with the same weakness Tesseract had
+with **₹**, so the list it gives says *Read by text recognition, not AI —
+check every name and price*. It is never asked while a model can answer. With
+only this key set, it is the scanner's one reader.
+
+```bash
+netlify env:set OCR_SPACE_API_KEY <key> --secret
+```
+
 **Model names rot.** Providers retire them, and the good free model of last
 quarter is the degraded one this quarter — `gemini-2.5-flash` started
 answering *"no longer available to new users"* while the key was perfectly
@@ -847,7 +873,7 @@ apart from one that is busy — waiting does not fix an empty account.
 Two optional knobs: `SCAN_MAX_IMAGES` (default 5) and `SCAN_TIME_BUDGET_MS`
 (default 9000 — Netlify kills a synchronous function at 10s).
 
-**When every reader fails** the scanner says which were tried and why, counts
+**When every reader fails**, OCR.space included, the scanner says which were tried and why, counts
 down to when one is worth retrying, and offers the two routes that need no
 reader at all: **Paste the order text**, which is read exactly on the phone,
 and itemising by hand.
@@ -1292,7 +1318,7 @@ js/theme.js             applies the saved theme before first paint
 manifest.json           web app manifest
 sw.js                   service worker: app shell cache, offline fallback
 supabase/rls-audit.sql  security and ledger-integrity audit
-tests/                  twenty-one suites, no database or browser needed
+tests/                  twenty-four suites, no database or browser needed
 icons/                  app icon: SVG source + 5 rendered PNG sizes
 supabase/schema.sql     tables, RLS policies, RPCs, triggers, storage
 netlify.toml            publish settings, redirects, security headers

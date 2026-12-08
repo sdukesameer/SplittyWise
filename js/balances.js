@@ -384,6 +384,73 @@ window.SW = window.SW || {};
       });
   };
 
+  // Everything you have called an expense before, for the description
+  // field's suggestions. Most-used first, then most recent, each carrying
+  // the shape of the last time — so picking one can fill the rest of the
+  // form. Unlike the templates above, once is enough to be suggested, and
+  // anybody's entry counts: "Dinner at Toit" typed by a flatmate is a name
+  // you might reach for too. Spelling and case come from the latest one.
+  SW.pastDescriptions = function (L, limit) {
+    if (!L || !L.expenses) return [];
+    const seen = {};
+    L.expenses.forEach(function (e) {
+      const text = String(e.description || '').trim();
+      const key = text.toLowerCase();
+      if (!key) return;
+      const stamp = (e.expense_date || '') + (e.created_at || '');
+      const had = seen[key];
+      if (!had) { seen[key] = { count: 1, stamp: stamp, e: e }; return; }
+      had.count++;
+      if (stamp > had.stamp) { had.stamp = stamp; had.e = e; }
+    });
+    return Object.keys(seen)
+      .map(function (k) { return seen[k]; })
+      .sort(function (a, b) {
+        return (b.count - a.count) || (b.stamp < a.stamp ? -1 : b.stamp > a.stamp ? 1 : 0);
+      })
+      .slice(0, limit || 200)
+      .map(function (g) {
+        const e = g.e;
+        const people = Object.keys(SW.paidMap(e))
+          .concat((e.expense_splits || []).map(function (x) { return x.user_id; }));
+        return {
+          description: String(e.description).trim(),
+          amountPaise: SW.toPaise(e.amount),
+          emoji: e.emoji || '🧾',
+          category: e.category || null,
+          groupId: e.group_id || null,
+          splitMode: e.split_mode || 'equal',
+          people: people.filter(function (id, i) { return people.indexOf(id) === i; }),
+          times: g.count,
+        };
+      });
+  };
+
+  // An expense already on the ledger that looks like the one about to be
+  // added: the same amount, on the same date, between the same people —
+  // the same group, or outside a group the very same set of people. The
+  // description is deliberately not compared: "Dinner" and "dinner at Toit"
+  // for ₹2,400 on one evening are one dinner entered twice, usually by two
+  // people. Returns that expense, or null.
+  //
+  // cand: { amountPaise, date, groupId, people: [ids], exceptId }
+  SW.findDuplicate = function (L, cand) {
+    if (!L || !L.expenses || !(cand.amountPaise > 0)) return null;
+    const wanted = (cand.people || []).slice().sort().join(',');
+    const group = cand.groupId || null;
+    return L.expenses.filter(function (e) {
+      if (cand.exceptId && e.id === cand.exceptId) return false;
+      if ((e.expense_date || '') !== cand.date) return false;
+      if (SW.toPaise(e.amount) !== cand.amountPaise) return false;
+      if ((e.group_id || null) !== group) return false;
+      if (group) return true;
+      const ids = Object.keys(SW.paidMap(e))
+        .concat((e.expense_splits || []).map(function (x) { return x.user_id; }));
+      return ids.filter(function (id, i) { return ids.indexOf(id) === i; })
+        .sort().join(',') === wanted;
+    })[0] || null;
+  };
+
   // The set of people a group's expenses usually involve. If groceries in
   // the flat are always three ways excluding Dev, the form should open that
   // way rather than making you untick him every time.

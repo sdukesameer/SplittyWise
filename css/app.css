@@ -3055,3 +3055,21 @@ button.rec-open:hover .rec-title { color: var(--teal); }
 @media (prefers-reduced-motion: reduce) {
   .list-row.is-fresh.is-fading { transition: none; }
 }
+
+/* Help → Site setup: a tick or a cross before each check. */
+.help-mark {
+  flex: 0 0 auto;
+  width: 22px;
+  font-size: 17px;
+  font-weight: 800;
+  text-align: center;
+}
+
+/* Read aloud, never drawn: the word behind a tick or a cross. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

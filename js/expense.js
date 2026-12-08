@@ -147,13 +147,20 @@ window.SW = window.SW || {};
             '<button type="button" class="emoji-btn" id="exp-f-emoji" ' +
                     'aria-label="Change the icon">' + esc(f.emoji) + '</button>' +
             '<input class="input" id="exp-f-desc" type="text" maxlength="80" ' +
-                   'enterkeyhint="next" ' +
+                   'enterkeyhint="next" list="exp-f-desc-list" autocomplete="off" ' +
                    'placeholder="What was it for?" value="' + esc(f.description) + '" ' +
                    'aria-label="Description">' +
             (SW.voiceAvailable
               ? '<button type="button" class="mic-btn" id="exp-f-mic" ' +
                 'aria-label="Say it instead">🎙</button>'
               : '') +
+            // What you have called things before. A native datalist, so the
+            // browser does the filtering and the keyboard handling.
+            '<datalist id="exp-f-desc-list">' +
+              SW.pastDescriptions(SW.ledger, 200).map(function (t) {
+                return '<option value="' + esc(t.description) + '"></option>';
+              }).join('') +
+            '</datalist>' +
           '</div>' +
 
           '<div class="amount-row">' +
@@ -279,6 +286,14 @@ window.SW = window.SW || {};
     f.amountText = SW.rupees(t.amountPaise);
     f.emoji = t.emoji;
     f.emojiManual = true;
+    adoptTarget(t);
+    SW.openExpenseSheet({ keepState: true });
+  }
+
+  // The group or people from last time, and how it was split.
+  function adoptTarget(t) {
+    // A group you have since left offers nobody; leave the form as it was.
+    if (t.groupId && !SW.ledger.groups[t.groupId]) return;
     f.groupId = t.groupId;
     f.mode = SW.SPLIT_MODES.some(function (m) { return m.key === t.splitMode; })
       ? t.splitMode : 'equal';
@@ -294,8 +309,33 @@ window.SW = window.SW || {};
     if (f.people.indexOf(f.payerId) === -1) f.payerId = SW.ledger.me;
     f.payers = null;
     f.included = {}; f.exact = {}; f.percent = {}; f.shares = {}; f.adjust = {}; f.autofilled = null;
+  }
 
+  // Picking one of your past descriptions fills in what is still empty from
+  // the last time — the amount, the icon, and who it was split with — and
+  // never overwrites anything already typed or chosen. Only on a new expense.
+  function applySuggestion(t) {
+    let reopen = false;
+    if (!(f.amountPaise > 0) && t.amountPaise > 0) {
+      f.amountPaise = t.amountPaise;
+      f.amountText = SW.rupees(t.amountPaise);
+      reopen = true;
+    }
+    if (!f.emojiManual && t.emoji) {
+      f.emoji = t.emoji;
+      reopen = true;
+    }
+    // Untouched means the form is still on just you, outside any group —
+    // opened from a friend or a group, that choice stands.
+    if (!f.groupId && f.people.length <= 1) {
+      const before = f.people.length;
+      adoptTarget(t);
+      if (f.groupId || f.people.length !== before) reopen = true;
+    }
+    if (!reopen) return;
     SW.openExpenseSheet({ keepState: true });
+    const amount = document.getElementById('exp-f-amount');
+    if (amount) amount.focus();
   }
 
   function wireForm() {
@@ -329,6 +369,9 @@ window.SW = window.SW || {};
 
     // Leaving the field settles the sum into the number it came to.
     amount.addEventListener('blur', function () {
+      // Saving clears the form and then closes the sheet, which blurs this
+      // field with nothing left to settle.
+      if (!f) return;
       // Not while a sign key is being tapped: that is a sum still going.
       if (amount.hasAttribute('data-keep-sum')) return;
       if (f.amountPaise > 0 && SW.isExpression(amount.value)) {
@@ -361,6 +404,19 @@ window.SW = window.SW || {};
         f.emoji = SW.guessEmoji(desc.value);
         document.getElementById('exp-f-emoji').textContent = f.emoji;
       }
+    });
+
+    // `change`, not `input`: it fires when a suggestion is picked or the
+    // field is left, so typing "Rent" on the way to "Rent December" does not
+    // fill the form halfway through a word.
+    desc.addEventListener('change', function () {
+      if (f.id) return;
+      const typed = desc.value.trim().toLowerCase();
+      if (!typed) return;
+      const hit = SW.pastDescriptions(SW.ledger, 200).filter(function (t) {
+        return t.description.toLowerCase() === typed;
+      })[0];
+      if (hit) applySuggestion(hit);
     });
 
     document.getElementById('exp-f-target').addEventListener('click', function () {
@@ -1349,6 +1405,27 @@ window.SW = window.SW || {};
     });
     if (!Object.keys(split).length) {
       return fail('Nobody has been given a share yet.');
+    }
+
+    // The same amount, on the same day, between the same people, is usually
+    // one bill entered twice — often by two people. Ask once; pressing the
+    // button again adds it anyway. Edits are not checked, and neither are
+    // repeating rules, whose whole point is the same amount again.
+    if (!f.id) {
+      const shape = [f.amountPaise, f.date, f.groupId || '', people.slice().sort().join(',')].join('|');
+      const twin = f.dupAccepted === shape ? null : SW.findDuplicate(SW.ledger, {
+        amountPaise: f.amountPaise, date: f.date, groupId: f.groupId, people: people,
+      });
+      if (twin) {
+        f.dupAccepted = shape;
+        const by = twin.created_by === SW.ledger.me ? 'you'
+          : (SW.person(twin.created_by).full_name || 'someone').split(' ')[0];
+        btn.textContent = 'Add it anyway';
+        return fail('Already added? ' + SW.money(f.amountPaise) + ' · "' +
+          (twin.description || 'an expense') + '" on the same day, with the same people' +
+          (twin.pending ? ', waiting to sync' : ', added by ' + by) +
+          '. Press Add it anyway if this is a second one.');
+      }
     }
 
     SW.busy(btn, true);

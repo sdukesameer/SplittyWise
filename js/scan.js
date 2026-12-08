@@ -517,11 +517,18 @@ window.SW = window.SW || {};
   // useful question is which reader produced it.
   let readBy = '';
 
+  // True when the rows on screen came from OCR.space's text recognition, not
+  // a vision model. It can read ₹ as a digit and drop a decimal point, so the
+  // list says to check every name and price.
+  let readByOcr = false;
+
   // Returns rows, or null when there is nothing to show — either no reader is
-  // configured, or every one of them was tried and failed.
-  async function readInCloud(files) {
+  // configured, or every one of them was tried and failed. `say` reports a
+  // change of reader while it waits.
+  async function readInCloud(files, say) {
     cloudFailure = null;
     readBy = '';
+    readByOcr = false;
     if (cloudReader === 'no') return null;
 
     const images = [];
@@ -534,14 +541,36 @@ window.SW = window.SW || {};
       images.push({ mime: 'image/jpeg', data: await toBase64(blob) });
     }
 
-    const res = await fetch(CLOUD_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ images: images }),
-    });
+    function ask(engine) {
+      return fetch(CLOUD_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(engine ? { images: images, engine: engine } : { images: images }),
+      });
+    }
 
+    let res = await ask('');
     if (res.status === 501 || res.status === 404) { cloudReader = 'no'; return null; }
-    const body = await res.json().catch(function () { return {}; });
+    let body = await res.json().catch(function () { return {}; });
+
+    // Every model failed and the server has OCR.space: ask it, in a request of
+    // its own so it gets the whole time budget. If that fails too, the list of
+    // what was tried names the models and OCR.space together.
+    if (!res.ok && body.fallback && body.ocr) {
+      if (say) say('The AI readers are busy — trying text recognition.');
+      const modelTried = Array.isArray(body.tried) ? body.tried : [];
+      const ocrRes = await ask('ocr');
+      const ocrBody = await ocrRes.json().catch(function () { return {}; });
+      if (ocrRes.ok) {
+        res = ocrRes;
+        body = ocrBody;
+      } else {
+        body = Object.assign({}, body, {
+          tried: modelTried.concat(Array.isArray(ocrBody.tried) ? ocrBody.tried : []),
+        });
+      }
+    }
+
     if (!res.ok) {
       // Every configured reader was tried and none of them worked.
       if (body.fallback) {
@@ -556,6 +585,7 @@ window.SW = window.SW || {};
     }
     cloudReader = 'yes';
     readBy = String(body.by || '');
+    readByOcr = !!body.ocr;
     const got = Array.isArray(body.rows) ? body.rows : [];
     if (!got.length) {
       cloudFailure = {
@@ -763,16 +793,19 @@ window.SW = window.SW || {};
       // which is honest enough — what it must not do is sit at zero while a
       // congested free tier is worked through.
       let crept = 0.08;
+      // Once the models have given up and text recognition is asked, the
+      // hint says so and the ticker must not talk over it.
+      let switched = false;
       const creep = setInterval(function () {
         crept = Math.min(0.9, crept + 0.06);
         progress(crept);
-        if (crept > 0.5) say('Still going — trying the next reader.');
+        if (crept > 0.5 && !switched) say('Still going — trying the next reader.');
       }, 1200);
 
       let found = null;
       try {
         progress(crept);
-        found = await readInCloud(files);
+        found = await readInCloud(files, function (text) { switched = true; say(text); });
       } catch (err) {
         clearInterval(creep);
         return failed(err);
@@ -799,7 +832,7 @@ window.SW = window.SW || {};
         };
       });
 
-      const meta = { merged: 0, by: readBy };
+      const meta = { merged: 0, by: readBy, ocr: readByOcr };
 
       if (append) {
         // A second batch of screenshots of the same order: anything already
@@ -963,6 +996,10 @@ window.SW = window.SW || {};
           ? '<div class="scan-warn">The reader saw every ₹ as ' +
             '"' + esc(meta.glyph) + '", which has been undone. Worth a glance ' +
             'down the amounts.</div>'
+          : '') +
+        (meta.ocr
+          ? '<div class="scan-warn">Read by text recognition, not AI — check ' +
+            'every name and price.</div>'
           : '') +
         (meta.added === 0
           ? '<div class="scan-warn">Nothing new in those — every line was ' +

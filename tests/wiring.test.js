@@ -794,7 +794,8 @@ const suites = fs.readdirSync('tests')
   .filter(f => f.endsWith('.test.js') || f.endsWith('.test.mjs')).length;
 const words = ['zero','one','two','three','four','five','six','seven','eight',
   'nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen',
-  'seventeen','eighteen','nineteen','twenty','twenty-one','twenty-two','twenty-three'];
+  'seventeen','eighteen','nineteen','twenty','twenty-one','twenty-two','twenty-three',
+  'twenty-four','twenty-five','twenty-six','twenty-seven','twenty-eight','twenty-nine','thirty'];
 check('the suite count in the README is right (' + suites + ')',
   readme.toLowerCase().includes(words[suites] + ' suites'), words[suites] + ' suites');
 
@@ -1619,6 +1620,48 @@ check('and the function is run, not just read',
 check('including that a retired model name is not a dead end',
   /no longer available to new users/
     .test(fs.readFileSync('tests/scanfn.test.mjs', 'utf8')));
+
+check('OCR.space is the last resort, asked in a request of its own',
+  /engine === 'ocr' \|\| !ready\.length/.test(scanFn) &&
+  /ocr: ocrConfigured\(\),\s*\n\s*\}, 503\);/.test(scanFn) &&
+  /if \(!res\.ok && body\.fallback && body\.ocr\)/.test(scanJs) &&
+  /ask\('ocr'\)/.test(scanJs));
+check('and what it read says to check every name and price',
+  /readByOcr = !!body\.ocr;/.test(scanJs) &&
+  /check ' \+\s*\n\s*'every name and price/.test(scanJs));
+check('its text becomes rows on the server, and that is tested',
+  /import \{ receiptTextToRows \} from '\.\.\/lib\/receipttext\.mjs'/.test(scanFn) &&
+  fs.existsSync('tests/receipttext.test.mjs'));
+
+/* ---------------- 44. typing less, and not twice ---------------- */
+
+console.log('\n--- suggestions, duplicates and help ---');
+const expJs = js['js/expense.js'];
+const helpJs = js['js/help.js'] || '';
+check('the description suggests your past descriptions, natively',
+  /list="exp-f-desc-list"/.test(expJs) && /<datalist id="exp-f-desc-list">/.test(expJs) &&
+  /SW\.pastDescriptions\(SW\.ledger, 200\)/.test(expJs));
+check('a pick fills only what is empty, on change rather than every keystroke',
+  /desc\.addEventListener\('change'/.test(expJs) &&
+  /if \(!\(f\.amountPaise > 0\) && t\.amountPaise > 0\)/.test(expJs) &&
+  /if \(!f\.groupId && f\.people\.length <= 1\)/.test(expJs));
+check('a new expense that looks entered already asks once, and an edit never does',
+  /if \(!f\.id\) \{\s*\n\s*const shape/.test(expJs) &&
+  /SW\.findDuplicate\(SW\.ledger/.test(expJs) &&
+  /f\.dupAccepted === shape/.test(expJs) && /'Add it anyway'/.test(expJs));
+check('and both are unit tested', fs.existsSync('tests/entry.test.js'));
+check('Help is a route, a view, an Account row and part of the offline shell',
+  /'help'\]/.test(js['js/auth.js']) && /data-view="help"/.test(html) &&
+  /id="row-help"/.test(html) && /'\.\/js\/help\.js'/.test(fs.readFileSync('sw.js', 'utf8')) &&
+  /<script src="js\/help\.js"><\/script>/.test(html));
+check('? opens it, but not while typing or over a sheet',
+  /e\.key !== '\?'/.test(helpJs) && /INPUT\|TEXTAREA\|SELECT/.test(helpJs) &&
+  /sheet-scrim/.test(helpJs));
+check('Site setup is for admins only and checks the deploy live',
+  /SW\.profile && SW\.profile\.is_admin/.test(helpJs) &&
+  /db\.rpc\('admin_stats'\)/.test(helpJs) &&
+  /\/\.netlify\/functions\/scan'/.test(helpJs) &&
+  /\/\.netlify\/functions\/notify-push'/.test(helpJs));
 
 /* ---------------- 42. one kind of reader, several providers ---------------- */
 

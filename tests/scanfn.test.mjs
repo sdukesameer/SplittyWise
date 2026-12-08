@@ -16,7 +16,8 @@ function check(label, got, want) {
 }
 
 const KEYS = ['GEMINI_API_KEY', 'OPENAI_API_KEY', 'GROQ_API_KEY',
-              'MISTRAL_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY'];
+              'MISTRAL_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY',
+              'OCR_SPACE_API_KEY'];
 const clearKeys = () => KEYS.forEach((k) => { delete process.env[k]; });
 clearKeys();
 process.env.SCAN_TIME_BUDGET_MS = '4000';
@@ -187,6 +188,79 @@ r = await scan(one());
 check('Gemini is not called again', asked.includes('gemini'), false);
 check('but the scan still succeeds', (await r.json()).rows, [PAISE]);
 
+console.log('\n--- OCR.space, the last resort ---');
+// What OCR.space's engine 2 sends back for a quick-commerce screenshot.
+const OCR_TEXT = 'Amul Taaza Toned Milk\n500 ml\n2 units ₹54 ₹58\nHandling Fee ₹9.00\n' +
+  'Grand Total ₹63\nOrder ID 1234567';
+const OCR_ROWS = [
+  { name: 'Amul Taaza Toned Milk', qty: 2, totalPaise: 5400, kind: 'item' },
+  { name: 'Handling Fee', qty: 1, totalPaise: 900, kind: 'fee' },
+];
+let ocrSent = [];
+const ocrSpace = (answer) => async (url, init) => {
+  const u = String(url);
+  if (u.includes('ocr.space')) {
+    ocrSent.push({ key: init.headers.apikey, form: new URLSearchParams(init.body) });
+    return new Response(JSON.stringify(answer), { status: 200 });
+  }
+  asked.push(u.includes('generativelanguage') ? 'gemini' : u);
+  return refused(429, 'quota', { 'retry-after': '30' });
+};
+
+clearKeys();
+process.env.OCR_SPACE_API_KEY = 'ocr-key';
+r = await scan(new Request('http://x/'));
+body = await r.json();
+check('with only its key set, the scanner is ready', body.ready, true);
+check('and names it', body.providers, ['OCR.space']);
+
+globalThis.fetch = ocrSpace({ ParsedResults: [{ ParsedText: OCR_TEXT }] });
+ocrSent = [];
+r = await scan(one());
+body = await r.json();
+check('it is the one reader then, and its text becomes rows', body.rows, OCR_ROWS);
+check('the answer says it was text recognition', [body.by, body.ocr],
+  ['OCR.space · text recognition', true]);
+check('sent with the key, engine 2, and the image as a data URL',
+  [ocrSent[0].key, ocrSent[0].form.get('OCREngine'),
+   ocrSent[0].form.get('base64Image').startsWith('data:image/png;base64,')],
+  ['ocr-key', '2', true]);
+
+process.env.GEMINI_API_KEY = 'k';
+process.env.GEMINI_MODEL = 'gemini-3.6-flash';
+asked = [];
+ocrSent = [];
+r = await scan(one());
+body = await r.json();
+check('with a model set too, a failed model run says OCR.space is there',
+  [r.status, body.fallback, body.ocr], [503, true, true]);
+check('but does not ask it in the same request — that is the app\'s second call',
+  ocrSent.length, 0);
+
+asked = [];
+r = await scan(post({ images: [png], engine: 'ocr' }));
+body = await r.json();
+check('asked for it by name, OCR.space reads it', body.rows, OCR_ROWS);
+check('and no model is asked again', asked.length, 0);
+
+globalThis.fetch = ocrSpace({ IsErroredOnProcessing: true,
+  ErrorMessage: ['You may only perform this action upto maximum 180 number of times'] });
+r = await scan(post({ images: [png], engine: 'ocr' }));
+body = await r.json();
+check('when OCR.space fails too, the app is told, with OCR.space named',
+  [r.status, body.fallback, body.tried[0].label], [503, true, 'OCR.space']);
+
+globalThis.fetch = ocrSpace({ ParsedResults: [{ ParsedText: 'Order ID 1234567\nThank you' }] });
+r = await scan(post({ images: [png], engine: 'ocr' }));
+body = await r.json();
+check('text with no priced line is a failure, not an empty list',
+  [r.status, body.tried[0].error], [503, 'found nothing']);
+
+delete process.env.OCR_SPACE_API_KEY;
+r = await scan(post({ images: [png], engine: 'ocr' }));
+check('asked for it without its key, a 501', r.status, 501);
+r = await scan(new Request('http://x/'));
+check('and the models alone no longer offer it', (await r.json()).providers, ['Gemini']);
 
 console.log('\n' + (fails ? fails + ' FAILURE(S)' : 'all checks passed'));
 process.exit(fails ? 1 : 0);

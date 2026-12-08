@@ -4,7 +4,7 @@
 //  Bump CACHE when shipping, so the old shell is thrown away.
 // ---------------------------------------------------------------------------
 
-const CACHE = 'splittywise-v33';
+const CACHE = 'splittywise-v34';
 
 const SHELL = [
   './',
@@ -30,6 +30,7 @@ const SHELL = [
   './js/celebrate.js',
   './js/groupsettings.js',
   './js/recurring.js',
+  './js/help.js',
   './js/categories.js',
   './js/trash.js',
   './js/voice.js',
