@@ -11,3 +11,7 @@ backups/
 # Supabase CLI local state
 supabase/.temp/
 supabase/.branches/
+
+# Local Claude Code settings: they pre-approve commands against the live
+# database, so they stay on this machine.
+.claude/settings.json
