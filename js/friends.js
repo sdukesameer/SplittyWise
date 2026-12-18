@@ -46,7 +46,7 @@ window.SW = window.SW || {};
     // meant adding an expense from a group page left that page stale, and
     // every new view had to remember to add itself here.
     const view = SW.activeView();
-    const hook = SW.viewHooks[view];
+    const hook = SW.viewHook(view);
     if (hook && view !== 'friends') hook(SW.activeParam());
   };
 

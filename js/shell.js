@@ -42,6 +42,12 @@ window.SW = window.SW || {};
   // Views register their renderer here; showView calls it on every entry.
   SW.viewHooks = {};
 
+  // The view name comes from the URL hash, so only a hook a view registered
+  // itself is ever called: never an inherited name like "constructor".
+  SW.viewHook = function (view) {
+    return Object.prototype.hasOwnProperty.call(SW.viewHooks, view) ? SW.viewHooks[view] : null;
+  };
+
   let activeView = null;
   let activeParam = null;
   let activityLoaded = false;
@@ -160,7 +166,7 @@ window.SW = window.SW || {};
     activeParam = param || null;
     window.scrollTo(0, 0);
 
-    const hook = SW.viewHooks[view];
+    const hook = SW.viewHook(view);
     if (hook) hook(param);
   };
 
@@ -990,7 +996,7 @@ window.SW = window.SW || {};
   SW.repaintAvatars = function () {
     renderAccount();
     const view = SW.activeView();
-    const hook = SW.viewHooks[view];
+    const hook = SW.viewHook(view);
     if (hook && view !== 'account') hook(SW.activeParam());
   };
 

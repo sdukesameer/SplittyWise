@@ -110,7 +110,7 @@ async function makeUser(email, name) {
   const made = await api('/auth/v1/admin/users', {
     method: 'POST', headers: svcHead,
     body: JSON.stringify({
-      email, password: E2E_PASSWORD + Math.random().toString(36).slice(2, 10),
+      email, password: E2E_PASSWORD + globalThis.crypto.randomUUID().slice(0, 8),
       email_confirm: true, user_metadata: { full_name: name },
     }),
   });

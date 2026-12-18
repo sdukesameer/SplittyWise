@@ -4,7 +4,7 @@
 //  Bump CACHE when shipping, so the old shell is thrown away.
 // ---------------------------------------------------------------------------
 
-const CACHE = 'splittywise-v36';
+const CACHE = 'splittywise-v37';
 
 const SHELL = [
   './',
