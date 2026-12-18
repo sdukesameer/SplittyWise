@@ -440,6 +440,69 @@ function startCooldown(id, retryAfter, body) {
   return { ms, reason: 'rate limited' };
 }
 
+/* ---------------------------------------------------------------------------
+   Who may spend the keys
+
+   This URL is public, and every reader behind it is a key of the owner's —
+   some of them paid. With no sign-in check, anybody who found it could feed
+   it images all day on the owner's account. So a scan needs a SplittyWise
+   session: the caller's token is checked with Supabase, exactly as
+   admin.mjs and email-test.mjs do, and a signed-in account gets a fair
+   number of scans per ten minutes rather than an unlimited supply.
+
+   ponytail: the per-person count is in memory, like the cooldowns above, so
+   it is per warm container — a brake, not a quota. The keys' own spending
+   caps, set at each provider, are the real ceiling.
+   --------------------------------------------------------------------------- */
+
+const verified = new Map();   // token -> { id, until }
+const recentScans = new Map(); // user id -> [timestamps]
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+
+async function whoIsAsking(request) {
+  const bearer = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!bearer) return { status: 401, error: 'Sign in to read receipts' };
+
+  const { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+  const apikey = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
+  if (!SUPABASE_URL || !apikey) {
+    // Fail closed: without a way to check the caller, nobody gets the keys.
+    return { status: 501, error: 'unconfigured',
+             detail: 'SUPABASE_URL and SUPABASE_ANON_KEY (or SUPABASE_SERVICE_ROLE_KEY) are not set' };
+  }
+
+  const known = verified.get(bearer);
+  if (known && known.until > Date.now()) return { id: known.id };
+
+  let me = null;
+  try {
+    const res = await fetch(SUPABASE_URL.replace(/\/+$/, '') + '/auth/v1/user', {
+      headers: { apikey, Authorization: 'Bearer ' + bearer },
+    });
+    if (res.ok) me = await res.json();
+  } catch (e) {
+    me = null;
+  }
+  if (!me || !me.id) return { status: 401, error: 'Your session has expired — sign in again' };
+
+  if (verified.size > 500) verified.clear();
+  verified.set(bearer, { id: me.id, until: Date.now() + 60 * 1000 });
+  return { id: me.id };
+}
+
+function overLimit(userId) {
+  const limit = Number(process.env.SCAN_RATE_LIMIT) || 30;
+  const now = Date.now();
+  const recent = (recentScans.get(userId) || []).filter(t => now - t < RATE_WINDOW_MS);
+  if (recent.length >= limit) {
+    recentScans.set(userId, recent);
+    return RATE_WINDOW_MS - (now - recent[0]);
+  }
+  recent.push(now);
+  recentScans.set(userId, recent);
+  return 0;
+}
+
 /* ------------------------------------------------------------------------ */
 
 const configured = () => PROVIDERS.filter(p => !!process.env[p.env]);
@@ -554,6 +617,9 @@ export default async (request) => {
     const ready = configured();
     const url = new URL(request.url);
     if (!url.searchParams.has('diagnose')) {
+      // Whether a reader exists, and how many images it takes: the app asks
+      // before the picker is drawn, so this much stays public. Which keys
+      // are set, and what each can see, does not.
       return json({
         ready: ready.length > 0 || ocrConfigured(),
         providers: ready.map(p => p.label).concat(ocrConfigured() ? ['OCR.space'] : []),
@@ -562,7 +628,10 @@ export default async (request) => {
       });
     }
     // What each provider can actually see today, which is the only way to
-    // answer "why did it pick that model".
+    // answer "why did it pick that model". Signed in only: it calls every
+    // provider with its key, and names which keys this deploy holds.
+    const caller = await whoIsAsking(request);
+    if (!caller.id) return json({ error: caller.error }, caller.status);
     const all = [];
     for (const p of PROVIDERS) {
       const key = process.env[p.env];
@@ -585,6 +654,17 @@ export default async (request) => {
       error: 'unconfigured',
       detail: 'None of ' + PROVIDERS.map(p => p.env).concat('OCR_SPACE_API_KEY').join(', ') + ' is set',
     }, 501);
+  }
+
+  const caller = await whoIsAsking(request);
+  if (!caller.id) {
+    return json(caller.detail ? { error: caller.error, detail: caller.detail }
+                              : { error: caller.error }, caller.status);
+  }
+  const wait = overLimit(caller.id);
+  if (wait) {
+    return json({ error: 'That is a lot of receipts at once. Try again in ' +
+                         Math.ceil(wait / 60000) + ' min.', retryInMs: wait }, 429);
   }
 
   let images;

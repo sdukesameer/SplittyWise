@@ -21,6 +21,12 @@ const BASE = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const ANON = process.env.SUPABASE_ANON_KEY;
 const SVC = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+// The throwaway accounts' password. Made fresh each run rather than written
+// here, so the repository holds no password at all; set E2E_PASSWORD to pin
+// it. Upper, lower, digit and symbol, for whatever password policy is on.
+const E2E_PASSWORD = process.env.E2E_PASSWORD ||
+  ('E2e-' + globalThis.crypto.randomUUID());
+
 if (!BASE || !ANON || !SVC) {
   console.error('Needs SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY.');
   process.exit(2);
@@ -104,7 +110,7 @@ async function makeUser(email, name) {
   const made = await api('/auth/v1/admin/users', {
     method: 'POST', headers: svcHead,
     body: JSON.stringify({
-      email, password: 'e2e-pass-' + Math.random().toString(36).slice(2, 10),
+      email, password: E2E_PASSWORD + Math.random().toString(36).slice(2, 10),
       email_confirm: true, user_metadata: { full_name: name },
     }),
   });
@@ -173,7 +179,7 @@ try {
     method: 'POST',
     headers: { apikey: ANON, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      email: SIGNUP_EMAIL, password: 'e2e-pass-signup-991',
+      email: SIGNUP_EMAIL, password: E2E_PASSWORD,
       data: { full_name: 'E2E Signup' },
     }),
   });
@@ -250,7 +256,7 @@ try {
       method: 'POST',
       headers: { apikey: ANON, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: 'e2e-nopass-' + stamp + '@example.com', password: 'e2e-pass-signup-991',
+        email: 'e2e-nopass-' + stamp + '@example.com', password: E2E_PASSWORD,
         data: { full_name: 'E2E No Pass' },
       }),
     });

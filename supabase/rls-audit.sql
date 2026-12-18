@@ -339,6 +339,37 @@ admin_checked as (
   where n.nspname = 'public'
     and p.proname like 'admin\_%'
     and pg_get_functiondef(p.oid) not like '%is_admin%'
+),
+
+-- 16. Who you know, and what you owe, are written only by the RPCs that
+--     check them. Each of these tables once had a client policy that checked
+--     only "is it your row", which let a user befriend, join, invite into or
+--     put on an expense anybody whose id they had.
+rpc_only as (
+  select
+    'membership and money are written only through RPCs' as check,
+    case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
+    coalesce(string_agg(tablename || '.' || policyname, ', '), 'none') as detail
+  from pg_policies
+  where schemaname = 'public'
+    and (
+      (tablename in ('friendships', 'group_members', 'invites', 'expenses')
+        and cmd = 'INSERT')
+      or (tablename = 'expenses' and cmd = 'UPDATE')
+      or (tablename in ('expense_splits', 'expense_payers') and cmd <> 'SELECT')
+    )
+),
+
+-- 17. RLS is row-level, so the columns a client may change on its own rows
+--     are set by grants. These four must never be among them.
+locked_columns as (
+  select
+    'owner, email and role columns are not client-writable' as check,
+    case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
+    coalesce(string_agg(t || '.' || c, ', '), 'none writable') as detail
+  from (values ('profiles', 'email'), ('profiles', 'is_admin'),
+               ('groups', 'created_by'), ('group_members', 'role')) v(t, c)
+  where has_column_privilege('authenticated', 'public.' || t, c, 'UPDATE')
 )
 
 select * from rls
@@ -360,7 +391,9 @@ union all select * from realtime
 union all select * from authed_unguarded
 union all select * from admin_writes
 union all select * from admin_flag
-union all select * from admin_checked;
+union all select * from admin_checked
+union all select * from rpc_only
+union all select * from locked_columns;
 
 -- ---------------------------------------------------------------------------
 --  If check 8 or 9 ever fails, run this in the dashboard to see which rows.

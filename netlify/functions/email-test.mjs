@@ -16,6 +16,13 @@
 
 import { sendMail, shell, mailConfigured, siteUrl } from '../lib/mail.mjs';
 
+// Brevo's free tier is 300 mails a day for the whole site, so one account
+// tapping this in a loop could spend everybody's notifications for the day.
+// One test a minute per person is plenty to prove the pipeline. In memory,
+// so per warm container: a brake, not a guarantee.
+const COOLDOWN_MS = 60 * 1000;
+const lastTest = new Map();
+
 export default async (request) => {
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
 
@@ -44,6 +51,13 @@ export default async (request) => {
 
   const me = await who.json();
   if (!me || !me.email) return json({ error: 'Could not identify you' }, 401);
+
+  const since = Date.now() - (lastTest.get(me.id) || 0);
+  if (since < COOLDOWN_MS) {
+    return json({ error: 'A test email went out a moment ago. Give it a minute.' }, 429);
+  }
+  if (lastTest.size > 1000) lastTest.clear();
+  lastTest.set(me.id, Date.now());
 
   const appUrl = siteUrl(request);
   const sent = await sendMail({

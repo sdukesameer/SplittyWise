@@ -16,18 +16,18 @@ function check(label, got, want) {
 }
 
 console.log('--- UPI ids ---');
-['shriyansh@okhdfcbank', 'md.sameer@ybl', 'a-b_c@paytm', '9876543210@upi',
+['asha.rao@okhdfcbank', 'ravi.k@ybl', 'a-b_c@paytm', '9876543210@upi',
  'name@okaxis'].forEach(v => check('valid: ' + v, SW.isUpiId(v), true));
 ['', 'nope', '@ybl', 'a@', 'a@b', 'has space@ybl', 'two@@ybl', 'x@1bank']
   .forEach(v => check('rejected: "' + v + '"', SW.isUpiId(v), false));
 
 console.log('\n--- the deep link ---');
 const uri = SW.upiUri({
-  vpa: 'shriyansh@okhdfcbank', name: 'Shriyansh', amountPaise: 45000,
+  vpa: 'asha.rao@okhdfcbank', name: 'Asha', amountPaise: 45000,
   note: 'Grocery & Utilities: settle up!',
 });
 console.log('  ' + uri);
-check('scheme and payee', uri.indexOf('upi://pay?pa=shriyansh%40okhdfcbank') === 0, true);
+check('scheme and payee', uri.indexOf('upi://pay?pa=asha.rao%40okhdfcbank') === 0, true);
 check('amount is rupees, two decimals', uri.indexOf('&am=450.00') > -1, true);
 check('currency is fixed to INR', uri.indexOf('&cu=INR') > -1, true);
 check('note stripped to alphanumerics', uri.indexOf('&tn=Grocery%20Utilities%20settle%20up') > -1, true);

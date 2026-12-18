@@ -49,7 +49,12 @@
 #  <script> at all, so it does not need 'unsafe-inline' there. Each allowance
 #  is something the app genuinely uses:
 #
-#    cdn.jsdelivr.net        supabase-js
+#    cdn.jsdelivr.net        supabase-js — that one package at that one
+#                            version, not the whole CDN. jsDelivr serves any
+#                            npm package or GitHub repo, so allowing the host
+#                            would let an injected <script> load anybody's
+#                            code. Bump the path with the <script> tags in
+#                            index.html and admin.html.
 #    *.supabase.co           the database, auth, and signed receipt URLs
 #    wss://*.supabase.co     realtime notifications
 #    fonts.googleapis/gstatic  the Nunito typeface
@@ -65,7 +70,7 @@
   [headers.values]
     Content-Security-Policy = """
       default-src 'self';
-      script-src 'self' https://cdn.jsdelivr.net;
+      script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/;
       style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
       font-src 'self' https://fonts.gstatic.com;
       img-src 'self' data: blob: https://*.supabase.co;

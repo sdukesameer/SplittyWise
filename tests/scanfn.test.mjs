@@ -22,11 +22,38 @@ const clearKeys = () => KEYS.forEach((k) => { delete process.env[k]; });
 clearKeys();
 process.env.SCAN_TIME_BUDGET_MS = '4000';
 
+// A scan needs a signed-in caller: the function asks Supabase who the token
+// belongs to before it spends a provider's key. Every `globalThis.fetch = …`
+// below stands in for the providers; this sits in front of whichever one is
+// current and answers the Supabase half, so those mocks stay about providers.
+process.env.SUPABASE_URL = 'https://project.supabase.test';
+process.env.SUPABASE_ANON_KEY = 'anon';
+const TOKENS = { 'good-token': 'user-1', 'busy-token': 'user-2' };
+const authCalls = [];
+let providerFetch = async () => { throw new Error('no provider mock set'); };
+Object.defineProperty(globalThis, 'fetch', {
+  configurable: true,
+  get: () => async (url, opts) => {
+    if (String(url).endsWith('/auth/v1/user')) {
+      const tok = String((opts && opts.headers && opts.headers.Authorization) || '')
+        .replace(/^Bearer /, '');
+      authCalls.push(tok);
+      return TOKENS[tok]
+        ? new Response(JSON.stringify({ id: TOKENS[tok] }), { status: 200 })
+        : new Response(JSON.stringify({ msg: 'bad jwt' }), { status: 401 });
+    }
+    return providerFetch(url, opts);
+  },
+  set: (fn) => { providerFetch = fn; },
+});
+
 const scan = (await import('../netlify/functions/scan.mjs')).default;
 
 const png = { mime: 'image/png', data: 'AAAA' };
-const post = (body) => new Request('http://x/.netlify/functions/scan', {
-  method: 'POST', headers: { 'content-type': 'application/json' },
+const post = (body, token = 'good-token') => new Request('http://x/.netlify/functions/scan', {
+  method: 'POST',
+  headers: Object.assign({ 'content-type': 'application/json' },
+    token ? { authorization: 'Bearer ' + token } : {}),
   body: JSON.stringify(body),
 });
 const one = () => post({ images: [png] });
@@ -67,6 +94,31 @@ globalThis.fetch = async (url) => String(url).includes('/models?')
       { name: 'models/gemini-3.6-flash', supportedGenerationMethods: ['generateContent'] },
     ] }), { status: 200 })
   : gemini([ROW]);
+console.log('\n--- the keys are only spent for a signed-in account ---');
+let providerCalls = 0;
+const geminiWithModels = async (url) => String(url).includes('/models?')
+  ? new Response(JSON.stringify({ models: [
+      { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.6-flash', supportedGenerationMethods: ['generateContent'] },
+    ] }), { status: 200 })
+  : gemini([ROW]);
+globalThis.fetch = async (url) => { providerCalls++; return geminiWithModels(url); };
+r = await scan(post({ images: [png] }, null));
+check('no token: 401', r.status, 401);
+r = await scan(post({ images: [png] }, 'forged-token'));
+check('a token Supabase does not recognise: 401', r.status, 401);
+check('and neither reached a provider', providerCalls, 0);
+r = await scan(new Request('http://x/?diagnose'));
+check('the diagnosis, which names the keys, needs a session too', r.status, 401);
+
+process.env.SCAN_RATE_LIMIT = '2';
+const busy = () => scan(post({ images: [png] }, 'busy-token'));
+r = await busy(); r = await busy(); r = await busy();
+check('one account cannot scan without limit', r.status, 429);
+check('and is told when it can go again', (await r.json()).retryInMs > 0, true);
+delete process.env.SCAN_RATE_LIMIT;
+
+globalThis.fetch = geminiWithModels;
 r = await scan(one());
 body = await r.json();
 check('the receipt is read', body.rows, [PAISE]);

@@ -115,10 +115,32 @@ export function encryptPayload(text, keys, { salt = crypto.randomBytes(16), ecdh
   return Buffer.concat([header, asPublic, sealed]);
 }
 
+// Where a browser's push service lives. An endpoint is handed to us by the
+// client (save_push_subscription only checks it is https), and this server
+// POSTs to it — so without a list, any signed-in user could point "their
+// device" at any URL on the internet and have this function call it. Every
+// browser that can receive these uses one of the four below: Chrome and
+// everything built on it (FCM), Firefox, Edge on Windows, and Safari.
+const PUSH_HOSTS = /(^|\.)(googleapis\.com|mozilla\.com|windows\.com|apple\.com)$/i;
+
+export function isPushEndpoint(endpoint) {
+  try {
+    const u = new URL(String(endpoint || ''));
+    return u.protocol === 'https:' && !u.username && !u.password &&
+           PUSH_HOSTS.test(u.hostname);
+  } catch (e) {
+    return false;
+  }
+}
+
 // Sends one notification. Resolves to { ok, status, gone, reason } and never
 // throws for an HTTP failure. `gone` means the browser dropped this
 // subscription (app removed, permission revoked) and it should be deleted.
 export async function sendPush(sub, payload, vapid, { ttl = 24 * 3600, urgency = 'normal' } = {}) {
+  // Not a push service: never called, and reported gone so it is cleared.
+  if (!isPushEndpoint(sub.endpoint)) {
+    return { ok: false, status: 0, gone: true, reason: 'not a push service' };
+  }
   let res;
   try {
     const body = encryptPayload(JSON.stringify(payload), sub.keys || sub);

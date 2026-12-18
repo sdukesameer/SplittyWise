@@ -29,6 +29,9 @@ declare
   victim   uuid;
   attacker uuid;
   probe    uuid;
+  outside  uuid;     -- a group the attacker is not in
+  is_adm   boolean;
+  linked   boolean;  -- attacker and victim already share a friend, group or bill
   out      text := '';
   n        int;
   ok       boolean;
@@ -39,6 +42,18 @@ begin
                           order by created_at limit 1;
   if victim is null then raise exception 'SKIP - no accounts to test with'; end if;
   if attacker is null then attacker := victim; end if;
+
+  select g.id into outside from public.groups g
+   where not exists (select 1 from public.group_members gm
+                     where gm.group_id = g.id and gm.user_id = attacker)
+   limit 1;
+  is_adm := sw.is_admin(attacker);
+  linked := sw.are_friends(attacker, victim)
+         or exists (select 1 from sw.group_peers(attacker) p where p = victim)
+         or exists (select 1 from public.expenses e
+                     where e.group_id is null
+                       and sw.can_see_expense(e.id, attacker)
+                       and (e.payer_id = victim or sw.has_split(e.id, victim)));
 
   -- An audit row to look for later, so "cannot read the audit trail" is not
   -- passing merely because the table happens to be empty.
@@ -255,6 +270,89 @@ begin
   exception when others then
     out := out || 'PASS - only an admin can change the reminder timezone' || E'\n';
   end;
+
+  -- ---- 8c. reaching a stranger by id ------------------------------------
+  --
+  -- Every one of these used to work, because the table policies checked
+  -- only "is it your row?" while the RPCs checked "do you know them?". A
+  -- user id or a group id was all it took, and the storage buckets gave
+  -- both out to anybody who listed them.
+  begin
+    insert into public.friendships (user_a, user_b, created_by)
+    values (least(attacker, victim), greatest(attacker, victim), attacker);
+    out := out || 'FAIL - a direct insert made somebody your friend' || E'\n';
+  exception when others then
+    out := out || 'PASS - friendships are made only through the RPCs (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  if outside is not null then
+    begin
+      insert into public.group_members (group_id, user_id) values (outside, attacker);
+      out := out || 'FAIL - a direct insert joined a stranger''s group' || E'\n';
+    exception when others then
+      out := out || 'PASS - you cannot add yourself to a stranger''s group (' || SQLSTATE || ')' || E'\n';
+    end;
+
+    begin
+      insert into public.invites (token, created_by, group_id)
+      values ('attack-' || gen_random_uuid(), attacker, outside);
+      out := out || 'FAIL - you can mint an invite to a group you are not in' || E'\n';
+    exception when others then
+      out := out || 'PASS - invites are minted only by create_invite (' || SQLSTATE || ')' || E'\n';
+    end;
+  end if;
+
+  begin
+    update public.groups set created_by = attacker where id = attacker;
+    out := out || 'FAIL - a member can make themselves the owner of a group' || E'\n';
+  exception when others then
+    out := out || 'PASS - a group''s owner cannot be rewritten (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    update public.profiles set email = 'attack-squat@example.com' where id = attacker;
+    out := out || 'FAIL - you can point your profile at somebody else''s address' || E'\n';
+  exception when others then
+    out := out || 'PASS - profiles.email is not client-writable (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    insert into public.expenses (payer_id, amount, description, created_by)
+    values (attacker, 1, 'attack probe', attacker);
+    out := out || 'FAIL - an expense can be written around create_expense' || E'\n';
+  exception when others then
+    out := out || 'PASS - expenses are written only by create_expense (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    insert into public.expense_splits (expense_id, user_id, amount)
+    values (gen_random_uuid(), victim, 1);
+    out := out || 'FAIL - a split can be written around create_expense' || E'\n';
+  exception when others then
+    out := out || 'PASS - splits are written only by the expense RPCs (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  if not linked and attacker <> victim then
+    begin
+      insert into public.settlements (from_user, to_user, amount, created_by)
+      values (attacker, victim, 1, attacker);
+      out := out || 'FAIL - you can record a payment with a stranger' || E'\n';
+    exception when others then
+      out := out || 'PASS - a payment needs somebody you split with (' || SQLSTATE || ')' || E'\n';
+    end;
+  end if;
+
+  -- Listing the picture buckets used to name every user (avatars live under
+  -- uid/) and every group with a cover (covers are uid/<group id>-…).
+  if not is_adm then
+    select count(*) into n from storage.objects o
+     where o.bucket_id in ('avatars', 'covers')
+       and split_part(o.name, '/', 1) <> attacker::text
+       and not exists (select 1 from public.profiles p where p.avatar_path = o.name)
+       and not exists (select 1 from public.groups g where g.cover_path = o.name);
+    out := out || format('%s - a stranger''s pictures cannot be listed (%s visible)',
+      case when n = 0 then 'PASS' else 'FAIL' end, n) || E'\n';
+  end if;
 
   -- ---- 9. the legitimate paths must still work --------------------------
   begin

@@ -541,10 +541,18 @@ window.SW = window.SW || {};
       images.push({ mime: 'image/jpeg', data: await toBase64(blob) });
     }
 
+    // The readers are the owner's keys, so the function only reads for a
+    // signed-in account: it checks this token with Supabase before it spends
+    // anything. An expired session comes back 401 with a message saying so.
+    const sess = await SW.db.auth.getSession();
+    const token = sess && sess.data && sess.data.session && sess.data.session.access_token;
+
     function ask(engine) {
+      const headers = { 'content-type': 'application/json' };
+      if (token) headers.Authorization = 'Bearer ' + token;
       return fetch(CLOUD_URL, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: headers,
         body: JSON.stringify(engine ? { images: images, engine: engine } : { images: images }),
       });
     }

@@ -215,8 +215,8 @@ Twenty-four suites, no database and no browser needed:
 | `charthover.js` (in `wiring`) | That both pages share one hover helper, that it uses pointer events so a tap works, and that the hit areas are focusable |
 | `wiring.test.js` | That the app is actually connected: every RPC exists with the arguments passed, every column selected exists, every button has a handler, every screen can render, every CSS token is defined at the base, the accessibility floor holds, the offline shell is complete, and nothing is labelled as destructive without something behind it |
 
-The whole database is one file: `supabase/schema.sql` — 23 tables, 59
-row-level-security policies, 9 private RLS helpers, 8 triggers and 27
+The whole database is one file: `supabase/schema.sql` — 23 tables, 48
+row-level-security policies, 9 private RLS helpers, 10 triggers and 27
 indexes, about 2,400 lines. It is written to be re-run: applying it twice is
 the same as applying it once.
 
@@ -843,6 +843,17 @@ in turn, so one being out of quota does not end the scan:
 Gemini alone is plenty for a household. The rest are there so a spent free
 tier is an inconvenience rather than a dead scanner.
 
+**Only signed-in accounts can scan.** These are your keys, and the function's
+URL is public. Each scan sends the person's session token, and
+`netlify/functions/scan.mjs` checks it with Supabase before it calls any
+reader — so it also needs `SUPABASE_URL` and either `SUPABASE_ANON_KEY` or
+`SUPABASE_SERVICE_ROLE_KEY` (the pair from 12.3 does). Without them it refuses
+to scan rather than scanning for anybody. Each account gets
+`SCAN_RATE_LIMIT` scans per ten minutes (default 30). That count lives in
+the function's memory, so it is a brake, not a quota: **set a monthly
+spending cap on every paid key** (OpenAI, Anthropic) at the provider. That is
+the only limit nobody can get around.
+
 **Last resort — OCR.space.** Set `OCR_SPACE_API_KEY` (free key at
 [ocr.space/ocrapi/freekey](https://ocr.space/ocrapi/freekey), no card) and,
 when every model above has failed, the scanner asks OCR.space in a second
@@ -887,8 +898,9 @@ produced it. Pasting the text instead uploads nothing.
 Either way the result is a list you correct before it is applied, and it is
 saved with the expense so it can be reopened and reassigned later.
 
-`GET /.netlify/functions/scan?diagnose=1` shows every provider, whether its
-key is set, what it is cooling off from, and the exact models it would try.
+`GET /.netlify/functions/scan?diagnose=1`, with a signed-in
+`Authorization: Bearer` token, shows every provider, whether its key is set,
+what it is cooling off from, and the exact models it would try.
 
 ### 4.10 The summary when a month ends
 
@@ -1675,10 +1687,11 @@ until its cache version changes and every tab is closed. On iOS Safari, close
 every tab showing the site — a background tab is enough to keep the old
 worker alive.
 
-Two changes needed a hand:
+These changes needed a hand:
 
 | Change | What to do |
 |---|---|
+| December 2026 hardening: clients can no longer insert friendships, group members, invites, expenses, splits or payers directly, nor change `profiles.email`, `groups.created_by` or `group_members.role`; settlements must be between people who split; the picture buckets show only pictures you could already see | `./scripts/db apply`, then `./scripts/db audit` and `./scripts/db attack`. The app already used the RPCs for all of it, so nothing in it changes. If the apply prints a notice about the buckets, set both to 1 MB and `image/jpeg, image/png, image/webp` under Storage |
 | The `receipts` bucket is gone — receipts are read on the device and the image is discarded | `./scripts/db empty-receipts`, then delete the bucket in the dashboard. [Details](#deleting-the-old-receipts-bucket) — Supabase refuses to let SQL delete a bucket |
 | `groups.settle_up_on` (one fixed date) became `groups.settle_up_day` (a day of the month, reminded monthly) | Nothing. The schema copies the day across and drops the old column |
 

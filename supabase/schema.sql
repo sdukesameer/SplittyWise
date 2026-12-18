@@ -526,16 +526,34 @@ create policy profiles_update on public.profiles
   for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
+-- RLS is row-level, so the policy above let you rewrite EVERY column of your
+-- own row — `email` included. notify-email.mjs mails profiles.email, so
+-- pointing it at somebody else's address and switching email_notify on made
+-- this app send mail, with text you wrote, to anyone you liked. It also let
+-- you squat a stranger's address: add_friend_by_email() would then befriend
+-- you in their place, and their own signup would fail on the unique index.
+--
+-- So the client gets exactly the columns the app edits, and nothing else.
+-- `email` follows the login address through sync_profile_email() below;
+-- is_admin keeps its trigger as well, so it is refused twice over.
+revoke update on public.profiles from authenticated, anon;
+grant update (full_name, avatar_emoji, upi_id, avatar_path,
+              notify_prefs, ui_prefs, email_notify, updated_at)
+  on public.profiles to authenticated;
+
 -- ---- friendships -----------------------------------------------------------
 drop policy if exists friendships_select on public.friendships;
 create policy friendships_select on public.friendships
   for select to authenticated
   using ((select auth.uid()) in (user_a, user_b));
 
+-- No client INSERT. Every friendship is made by a security definer function
+-- that checks how you know the person: add_friend_by_email() (you know their
+-- address), add_group_peer_as_friend() (you share a group), redeem_invite()
+-- (they sent you a link). A direct insert took any user id at all — and a
+-- friendship is what unlocks a profile, so it was a way to read the email,
+-- name and UPI ID of anybody whose id you had.
 drop policy if exists friendships_insert on public.friendships;
-create policy friendships_insert on public.friendships
-  for insert to authenticated
-  with check (created_by = (select auth.uid()) and (select auth.uid()) in (user_a, user_b));
 
 drop policy if exists friendships_delete on public.friendships;
 create policy friendships_delete on public.friendships
@@ -559,6 +577,16 @@ create policy groups_update on public.groups
   using (sw.is_group_member(id, (select auth.uid())))
   with check (sw.is_group_member(id, (select auth.uid())));
 
+-- Any member may edit the group, but only the parts of it the settings screen
+-- edits. Without this a member could set created_by to themselves, which is
+-- what sw.is_group_owner() and groups_delete trust — so any member could make
+-- themselves the owner, remove everybody else, and delete the group with
+-- every expense in it.
+revoke update on public.groups from authenticated, anon;
+grant update (name, group_type, emoji, simplify_debts, cover_path, rounding,
+              whiteboard, settle_up_day)
+  on public.groups to authenticated;
+
 drop policy if exists groups_delete on public.groups;
 create policy groups_delete on public.groups
   for delete to authenticated
@@ -571,20 +599,24 @@ create policy group_members_select on public.group_members
   using (sw.is_group_member(group_id, (select auth.uid()))
       or sw.is_group_owner(group_id, (select auth.uid())));
 
--- Any member can add another member (Splitwise behaviour); the group creator
--- can seed the first row (themselves) before any membership exists.
+-- Any member can still add another member (Splitwise behaviour), but only
+-- through create_group(), add_group_member_by_email(), add_group_members()
+-- and redeem_invite(), which check that you know the person. There is no
+-- client INSERT: the old policy accepted any user id, so a member could pull
+-- a stranger into their group and read that stranger's profile — or put them
+-- on expenses — knowing nothing but their id.
 drop policy if exists group_members_insert on public.group_members;
-create policy group_members_insert on public.group_members
-  for insert to authenticated
-  with check (sw.is_group_member(group_id, (select auth.uid()))
-           or sw.is_group_owner(group_id, (select auth.uid())));
 
 -- Your own membership row is yours to change — that is where your personal
--- default split mode for the group lives.
+-- default split mode for the group lives. Only that column: `role` is not
+-- yours to promote.
 drop policy if exists group_members_update on public.group_members;
 create policy group_members_update on public.group_members
   for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+revoke update on public.group_members from authenticated, anon;
+grant update (default_split_mode) on public.group_members to authenticated;
 
 -- Leave a group yourself, or be removed by the owner.
 drop policy if exists group_members_delete on public.group_members;
@@ -603,33 +635,30 @@ create policy expenses_select on public.expenses
     or sw.has_split(id, (select auth.uid()))
   );
 
+-- No client INSERT or UPDATE. Adding, editing, binning and restoring all go
+-- through create_expense(), update_expense() and set_expense_deleted(), which
+-- check that everybody on the split is a friend or a member of the group.
+-- (Anyone who can see a group expense can still correct it, matching
+-- Splitwise — through update_expense().) The direct policies checked only
+-- the expense row: you could write one with created_by = you, then move it
+-- into a group you are not in, or hang splits on it for anybody's id —
+-- money owed by a stranger who never met you.
 drop policy if exists expenses_insert on public.expenses;
-create policy expenses_insert on public.expenses
-  for insert to authenticated
-  with check (
-    created_by = (select auth.uid())
-    and (group_id is null or sw.is_group_member(group_id, (select auth.uid())))
-  );
-
--- Anyone who can see a group expense can correct it, matching Splitwise.
--- For 1:1 expenses only the two parties can.
 drop policy if exists expenses_update on public.expenses;
-create policy expenses_update on public.expenses
-  for update to authenticated
-  using (
-       created_by = (select auth.uid())
-    or payer_id   = (select auth.uid())
-    or (group_id is not null and sw.is_group_member(group_id, (select auth.uid())))
-    or sw.has_split(id, (select auth.uid()))
-  );
 
+-- Deleting for good is what the Trash screen does, and only to what is
+-- already in it. Anything live has to be binned first, which tells everyone
+-- on it and can be undone; a straight DELETE did neither.
 drop policy if exists expenses_delete on public.expenses;
 create policy expenses_delete on public.expenses
   for delete to authenticated
   using (
-       created_by = (select auth.uid())
-    or payer_id   = (select auth.uid())
-    or (group_id is not null and sw.is_group_member(group_id, (select auth.uid())))
+    deleted_at is not null
+    and (
+         created_by = (select auth.uid())
+      or payer_id   = (select auth.uid())
+      or (group_id is not null and sw.is_group_member(group_id, (select auth.uid())))
+    )
   );
 
 -- ---- expense_splits --------------------------------------------------------
@@ -638,23 +667,15 @@ create policy splits_select on public.expense_splits
   for select to authenticated
   using (user_id = (select auth.uid()) or sw.can_see_expense(expense_id, (select auth.uid())));
 
--- Named per action rather than FOR ALL: a FOR ALL policy also covers
--- SELECT, so it stacked with splits_select and both ran on every read.
+-- Read-only to clients. Splits are written only by create_expense() and
+-- update_expense(), which check that they sum to the total and that every
+-- person on them is somebody you share a group or a friendship with. The
+-- write policies here checked neither, so anybody who could see an expense
+-- could add a stranger to it, or quietly change what each person owed.
 drop policy if exists splits_write on public.expense_splits;
 drop policy if exists splits_write_insert on public.expense_splits;
-create policy splits_write_insert on public.expense_splits
-  for insert to authenticated
-  with check (sw.can_see_expense(expense_id, (select auth.uid())));
-
 drop policy if exists splits_write_update on public.expense_splits;
-create policy splits_write_update on public.expense_splits
-  for update to authenticated
-  using (sw.can_see_expense(expense_id, (select auth.uid()))) with check (sw.can_see_expense(expense_id, (select auth.uid())));
-
 drop policy if exists splits_write_delete on public.expense_splits;
-create policy splits_write_delete on public.expense_splits
-  for delete to authenticated
-  using (sw.can_see_expense(expense_id, (select auth.uid())));
 
 -- ---- expense_payers --------------------------------------------------------
 drop policy if exists payers_select on public.expense_payers;
@@ -662,21 +683,11 @@ create policy payers_select on public.expense_payers
   for select to authenticated
   using (user_id = (select auth.uid()) or sw.can_see_expense(expense_id, (select auth.uid())));
 
+-- Read-only to clients, for the same reason as the splits above.
 drop policy if exists payers_write on public.expense_payers;
 drop policy if exists payers_write_insert on public.expense_payers;
-create policy payers_write_insert on public.expense_payers
-  for insert to authenticated
-  with check (sw.can_see_expense(expense_id, (select auth.uid())));
-
 drop policy if exists payers_write_update on public.expense_payers;
-create policy payers_write_update on public.expense_payers
-  for update to authenticated
-  using (sw.can_see_expense(expense_id, (select auth.uid()))) with check (sw.can_see_expense(expense_id, (select auth.uid())));
-
 drop policy if exists payers_write_delete on public.expense_payers;
-create policy payers_write_delete on public.expense_payers
-  for delete to authenticated
-  using (sw.can_see_expense(expense_id, (select auth.uid())));
 
 -- ---- invites ---------------------------------------------------------------
 -- Only your own invites are listable. Redeeming goes through
@@ -686,9 +697,11 @@ drop policy if exists invites_select on public.invites;
 create policy invites_select on public.invites
   for select to authenticated using (created_by = (select auth.uid()));
 
+-- Minted only by create_invite(), which checks you are in the group. The
+-- direct policy checked only created_by, so anybody could write an invite
+-- for ANY group id, redeem it from a second account, and be let into a
+-- stranger's group — every expense, every member's email.
 drop policy if exists invites_insert on public.invites;
-create policy invites_insert on public.invites
-  for insert to authenticated with check (created_by = (select auth.uid()));
 
 drop policy if exists invites_delete on public.invites;
 create policy invites_delete on public.invites
@@ -775,10 +788,62 @@ create policy settlements_select on public.settlements
     or (group_id is not null and sw.is_group_member(group_id, (select auth.uid())))
   );
 
+-- The app records a payment with a plain insert (it is queued offline), so
+-- this policy is the whole check. It used to stop at "you are one of the two
+-- people": the other could be anybody's id and the group anybody's group,
+-- which put a payment from a stranger into a stranger's group balances.
+--
+-- Now, in a group, both of you must be in it or on one of its expenses
+-- (somebody who left can still have a balance to clear there). Outside any
+-- group, the other person must be a friend, a co-member, or somebody you
+-- share a 1:1 expense with (a removed friend can still be paid back).
 drop policy if exists settlements_insert on public.settlements;
 create policy settlements_insert on public.settlements
   for insert to authenticated
-  with check (created_by = (select auth.uid()) and (select auth.uid()) in (from_user, to_user));
+  with check (
+    created_by = (select auth.uid())
+    and (select auth.uid()) in (from_user, to_user)
+    and case
+      when settlements.group_id is not null then
+        (
+          sw.is_group_member(settlements.group_id, (select auth.uid()))
+          or exists (
+            select 1 from public.expenses e
+            where e.group_id = settlements.group_id
+              and (e.payer_id = (select auth.uid())
+                   or sw.has_split(e.id, (select auth.uid())))
+          )
+        )
+        and (
+          sw.is_group_member(settlements.group_id,
+            case when settlements.from_user = (select auth.uid())
+                 then settlements.to_user else settlements.from_user end)
+          or exists (
+            select 1 from public.expenses e
+            where e.group_id = settlements.group_id
+              and (e.payer_id = case when settlements.from_user = (select auth.uid())
+                                     then settlements.to_user else settlements.from_user end
+                   or sw.has_split(e.id, case when settlements.from_user = (select auth.uid())
+                                              then settlements.to_user else settlements.from_user end))
+          )
+        )
+      else
+        sw.are_friends(settlements.from_user, settlements.to_user)
+        or exists (
+          select 1 from sw.group_peers((select auth.uid())) p
+          where p = case when settlements.from_user = (select auth.uid())
+                         then settlements.to_user else settlements.from_user end
+        )
+        or exists (
+          select 1 from public.expenses e
+          where e.group_id is null
+            and (e.payer_id = case when settlements.from_user = (select auth.uid())
+                                   then settlements.to_user else settlements.from_user end
+                 or sw.has_split(e.id, case when settlements.from_user = (select auth.uid())
+                                            then settlements.to_user else settlements.from_user end))
+        )
+    end
+  );
 
 drop policy if exists settlements_delete on public.settlements;
 create policy settlements_delete on public.settlements
@@ -835,6 +900,23 @@ revoke insert, update, delete on public.push_subscriptions from authenticated, a
 --  6. FRIENDS
 -- ============================================================================
 
+-- Adding somebody by address hands back their name and opens their profile
+-- (UPI ID and photo included), so a script with a list of addresses could
+-- otherwise harvest every account on it. Nobody adds forty people an hour
+-- by hand; past that the two by-email functions refuse until it calms down.
+-- Counted from the notifications they write, so nothing new is stored.
+create or replace function sw.limit_adds_by_email(uid uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if (select count(*) from public.notifications n
+       where n.actor_id = uid
+         and n.type in ('friend_added', 'group_added')
+         and n.created_at > now() - interval '1 hour') >= 40 then
+    raise exception 'You have added a lot of people in the last hour. Try again later.'
+      using errcode = 'check_violation';
+  end if;
+end $$;
+
 -- Look a person up by email and befriend them in one hop. SECURITY DEFINER
 -- because the caller cannot (and must not be able to) SELECT profiles they
 -- aren't already connected to — that would make emails enumerable.
@@ -847,6 +929,7 @@ declare
   target    public.profiles;
 begin
   if me is null then raise exception 'Not authenticated'; end if;
+  perform sw.limit_adds_by_email(me);
 
   select * into target from public.profiles
   where email = lower(trim(friend_email));
@@ -986,6 +1069,7 @@ begin
   if not sw.is_group_member(p_group_id, me) then
     raise exception 'You are not a member of this group';
   end if;
+  perform sw.limit_adds_by_email(me);
 
   select * into target from public.profiles where email = lower(trim(p_email));
   if target.id is null then return json_build_object('ok', false, 'error', 'no_user'); end if;
@@ -2805,9 +2889,14 @@ exception when insufficient_privilege or undefined_table then
                'under Storage in the dashboard, private, then re-run.';
 end $$;
 
--- Upload only under your own uid/ prefix; anyone signed in may read, since
--- an avatar is shown to whoever you split with. Served through short-lived
--- signed URLs rather than publicly.
+-- Upload only under your own uid/ prefix. Served through short-lived signed
+-- URLs rather than publicly.
+--
+-- Read: your own, and the photo a profile you can already see is using —
+-- which is exactly whoever you split with. It used to be "anyone signed in",
+-- and because every object sits under its owner's uid, listing the bucket
+-- handed out the id of every person with a photo. Combined with a direct
+-- insert into friendships, that was a dump of every user's email.
 drop policy if exists avatars_insert on storage.objects;
 create policy avatars_insert on storage.objects
   for insert to authenticated
@@ -2818,7 +2907,22 @@ create policy avatars_insert on storage.objects
 
 drop policy if exists avatars_select on storage.objects;
 create policy avatars_select on storage.objects
-  for select to authenticated using (bucket_id = 'avatars');
+  for select to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (
+      (storage.foldername(objects.name))[1] = (select auth.uid())::text
+      -- profiles RLS applies inside this, so only profiles you may read.
+      -- The path must also sit under that profile's own uid, so pointing
+      -- your avatar_path at somebody else's photo does not unlock it.
+      or exists (
+        select 1 from public.profiles p
+        where p.avatar_path = objects.name
+          and p.id::text = (storage.foldername(objects.name))[1]
+      )
+      or sw.is_admin((select auth.uid()))
+    )
+  );
 
 drop policy if exists avatars_delete on storage.objects;
 create policy avatars_delete on storage.objects
@@ -2846,10 +2950,43 @@ create policy covers_insert on storage.objects
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
+-- Read: your own uploads, and the cover of a group you can see. Same
+-- reasoning as avatars; a cover's name also carries its group's id, so an
+-- open list gave out every group id as well.
 drop policy if exists covers_select on storage.objects;
 create policy covers_select on storage.objects
   for select to authenticated
-  using (bucket_id = 'covers');
+  using (
+    bucket_id = 'covers'
+    and (
+      (storage.foldername(objects.name))[1] = (select auth.uid())::text
+      -- groups RLS applies inside this, so only groups you are in. The name
+      -- must be that group's own (uid/<group id>-<time>.jpg).
+      or exists (
+        select 1 from public.groups g
+        where g.cover_path = objects.name
+          and objects.name like '%/' || g.id::text || '-%'
+      )
+      or sw.is_admin((select auth.uid()))
+    )
+  );
+
+-- The 100 KB cap above is the client's; the server enforced nothing, so the
+-- buckets would take any file of any size and type — an HTML page included,
+-- served from supabase.co. Pictures only, and a megabyte at most. Wrapped
+-- like the bucket creation, so a role that cannot touch storage.buckets
+-- says so instead of failing the whole file.
+do $$
+begin
+  update storage.buckets
+     set file_size_limit = 1048576,
+         allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp']
+   where id in ('avatars', 'covers');
+exception when others then
+  raise notice 'Could not limit the avatars and covers buckets from SQL. Under '
+               'Storage in the dashboard, set each to 1 MB and image/jpeg, '
+               'image/png, image/webp.';
+end $$;
 
 drop policy if exists covers_delete on storage.objects;
 create policy covers_delete on storage.objects
@@ -3489,6 +3626,64 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------------------
+--  profiles.email follows the login address
+--
+--  Changing your address (Account → Email) goes through Supabase Auth and its
+--  confirmation mail, and used to stop there: profiles.email kept the old
+--  one, so friends still found you under it and notification mail went to
+--  it. Clients can no longer write the column at all (see profiles_update),
+--  so this is the only way it moves — and only once the new address is
+--  confirmed, because that is when auth.users.email changes.
+--
+--  A clash leaves the profile as it was rather than failing the change of
+--  address: the login is what matters, and the console shows both.
+-- ---------------------------------------------------------------------------
+create or replace function public.sync_profile_email()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  begin
+    update public.profiles
+       set email = lower(new.email), updated_at = now()
+     where id = new.id and email is distinct from lower(new.email);
+  exception when unique_violation then
+    null;
+  end;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_email_changed on auth.users;
+create trigger on_auth_user_email_changed
+  after update of email on auth.users
+  for each row
+  when (old.email is distinct from new.email and new.email is not null)
+  execute function public.sync_profile_email();
+
+-- And mend any profile that already drifted, including one pointed at an
+-- address that was never its own while the column was still writable. One
+-- row at a time, so a single clash does not stop the rest — and twice, so a
+-- profile squatting somebody's address is moved off it before that somebody
+-- is retried.
+do $$
+declare r record; pass int;
+begin
+  for pass in 1..2 loop
+    for r in
+      select p.id, lower(u.email) as addr
+        from public.profiles p join auth.users u on u.id = p.id
+       where u.email is not null and p.email is distinct from lower(u.email)
+    loop
+      begin
+        update public.profiles set email = r.addr, updated_at = now() where id = r.id;
+      exception when unique_violation then
+        if pass = 2 then
+          raise notice 'profile % could not take its login address: another profile holds it', r.id;
+        end if;
+      end;
+    end loop;
+  end loop;
+end $$;
 
 -- ---------------------------------------------------------------------------
 --  Admin reads and writes

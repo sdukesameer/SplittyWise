@@ -1006,15 +1006,24 @@ window.SW = window.SW || {};
     const person = (SW.ledger && (id === SW.ledger.me
       ? (SW.profile || {})
       : (SW.ledger.people[id] || {}))) || {};
+    // Escaped like every other thing a person typed. avatar_emoji is free
+    // text in the database — the picker offers emoji, but the column takes
+    // whatever the API is sent — and this markup is shown to everybody that
+    // person splits with.
+    const esc = SW.escapeHtml || function (s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    };
     const url = person.avatar_path && SW.avatarUrls[person.avatar_path];
     if (url) {
-      return '<span class="avatar"><img src="' + url + '" alt="" ' +
+      return '<span class="avatar"><img src="' + esc(url) + '" alt="" ' +
              'loading="lazy" decoding="async"></span>';
     }
 
     // A chosen emoji always wins over generated art.
     if (emoji && emoji !== '🙂') {
-      return '<span class="avatar" style="background:var(--surface-2)">' + emoji + '</span>';
+      return '<span class="avatar" style="background:var(--surface-2)">' + esc(emoji) + '</span>';
     }
 
     const h = hashString(String(id || 'x'));
