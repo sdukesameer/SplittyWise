@@ -116,7 +116,7 @@ const NOTIF = {
 const good = phone();
 const goneDevice = phone();
 
-function world({ claimable = true, prefs = {}, devices = null, statusFor = {} } = {}) {
+function world({ claimable = true, prefs = {}, devices = null, statusFor = {}, unread = [] } = {}) {
   const subs = devices || [
     { endpoint: 'https://fcm.googleapis.com/fcm/send/good', ...good.keys },
     { endpoint: 'https://fcm.googleapis.com/fcm/send/gone', ...goneDevice.keys },
@@ -146,6 +146,10 @@ function world({ claimable = true, prefs = {}, devices = null, statusFor = {} } 
       if (body.pushed_at === null) { seen.releases.push(u); return new Response(null, { status: 204 }); }
       seen.claims.push(u);
       return new Response(JSON.stringify(claimable ? [{ id: NOTIF.id }] : []), { status: 200 });
+    }
+    if (u.includes('/notifications?user_id=eq.') && method === 'GET') {
+      if (!unread) return new Response('down', { status: 500 });
+      return new Response(JSON.stringify(unread), { status: 200 });
     }
     throw new Error('unexpected call: ' + method + ' ' + u);
   };
@@ -183,6 +187,43 @@ const post = (record, { secret = 'shh', type = 'INSERT' } = {}) => new Request(
   check('a device the push service reports gone is deleted', seen.deleted,
     ['https://fcm.googleapis.com/fcm/send/gone']);
   check('the row was claimed and kept', [seen.claims.length, seen.releases.length], [1, 0]);
+}
+{
+  const read = async (opts) => {
+    const seen = world(opts);
+    await notify(post(NOTIF));
+    return JSON.parse(decrypt(seen.pushes.find((x) => x.url.endsWith('/good')).body, good)).badge;
+  };
+  const unread = [{ type: 'expense_added', actor_id: 'u-9' }, { type: 'comment', actor_id: 'u-9' },
+    { type: 'recurring_posted', actor_id: null }, { type: 'settlement', actor_id: 'u-1' }];
+  check('it carries the unread count for the app icon', await read({ unread }), 4);
+  check('counted as the bell does: muted kinds and own actions left out',
+    await read({ unread, prefs: { comment: false, own_actions: false } }), 2);
+  check('a count that cannot be read is left out, and the push still goes', await read({ unread: null }), undefined);
+}
+{
+  // The service worker itself, with a stand-in for the browser around it.
+  const { readFileSync } = await import('node:fs');
+  const handlers = {}, set = [];
+  let shown = 0;
+  const self = {
+    addEventListener: (k, f) => { handlers[k] = f; },
+    registration: { showNotification: async () => { shown++; } },
+    navigator: { setAppBadge: async (n) => { set.push(n); }, clearAppBadge: async () => { set.push('clear'); } },
+  };
+  new Function('self', readFileSync('public/sw.js', 'utf8'))(self);
+  const push = async (data) => {
+    let done;
+    handlers.push({ data: { json: () => data }, waitUntil: (p) => { done = p; } });
+    await done;
+  };
+  await push({ title: 'a', badge: 3 });
+  await push({ title: 'b', badge: 0 });
+  await push({ title: 'c' });
+  check('the service worker sets, clears or leaves the icon badge', set, [3, 'clear']);
+  delete self.navigator.setAppBadge;
+  await push({ title: 'd', badge: 2 });
+  check('and shows the notification either way', shown, 4);
 }
 {
   const seen = world({ claimable: false });

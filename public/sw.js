@@ -7,7 +7,7 @@
      the cached shell offline.
    - Hashed /assets/* files are immutable: cache first.
    - Cross-origin traffic (Supabase) and /.netlify/ functions are never cached.
-   - Web Push: the functions send { title, body, url, tag }. A push must
+   - Web Push: the functions send { title, body, url, tag, badge }. A push must
      always show a notification, or browsers revoke the permission.
    --------------------------------------------------------------------------- */
 
@@ -106,15 +106,22 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : '' };
   }
-  const shown = self.registration.showNotification(String(data.title || 'SplittyWise').slice(0, 120), {
+  const jobs = [
+    self.registration.showNotification(String(data.title || 'SplittyWise').slice(0, 120), {
       body: String(data.body || '').slice(0, 300),
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       tag: String(data.tag || 'splittywise'),
       renotify: Boolean(data.renotify),
       data: { url: typeof data.url === 'string' ? data.url : '/activity' },
-    });
-  event.waitUntil(shown);
+    }),
+  ];
+  // The app icon's badge: how many notifications are unread. A push that does
+  // not say (the weekly summary, a test) leaves it as it is.
+  if (typeof data.badge === 'number' && self.navigator && 'setAppBadge' in self.navigator) {
+    jobs.push((data.badge > 0 ? self.navigator.setAppBadge(data.badge) : self.navigator.clearAppBadge()).catch(() => undefined));
+  }
+  event.waitUntil(Promise.all(jobs));
 });
 
 // Tapping a notification opens the app there, reusing an open window.

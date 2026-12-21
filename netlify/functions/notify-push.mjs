@@ -42,6 +42,24 @@ export function message(row) {
   };
 }
 
+// The unread count for the app icon, by the same rule as the bell
+// (showsNotification in src/lib/app-data.tsx). Undefined when it cannot be
+// read: the phone then keeps the number it has, and is still notified.
+async function unreadCount(rest, headers, userId, prefs) {
+  try {
+    const res = await fetch(
+      rest + '/notifications?user_id=eq.' + encodeURIComponent(userId) +
+        '&is_read=eq.false&select=type,actor_id&limit=500',
+      { headers }
+    );
+    if (!res.ok) return undefined;
+    return (await res.json()).filter((n) => prefs[n.type] !== false &&
+      (n.actor_id !== userId || prefs.own_actions !== false)).length;
+  } catch (e) {
+    return undefined;
+  }
+}
+
 export default async (request) => {
   const vapid = vapidFromEnv(request);
 
@@ -111,7 +129,8 @@ export default async (request) => {
   const claimed = claim.ok ? await claim.json().catch(() => []) : [];
   if (!Array.isArray(claimed) || !claimed.length) return new Response(null, { status: 204 });
 
-  const result = await pushToUser(row.user_id, message(row), vapid, {
+  const badge = await unreadCount(rest, headers, row.user_id, profile.notify_prefs || {});
+  const result = await pushToUser(row.user_id, { ...message(row), badge }, vapid, {
     supabaseUrl: SUPABASE_URL,
     serviceKey: SUPABASE_SERVICE_ROLE_KEY,
   });
