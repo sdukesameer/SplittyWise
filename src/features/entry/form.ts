@@ -188,7 +188,9 @@ export function withFigure(f: FormState, id: Uuid, value: number, blank: boolean
     total,
     f.people.map((p) => ({ id: p, value: figures[p] ?? 0, filled: p in figures && (figures[p] !== 0 || p === id), auto: p === next.autofilled })),
   )
-  if (!answer) return next
+  // Never the field being typed in: emptying it to type something else would
+  // put the old figure straight back.
+  if (!answer || answer.id === id) return next
   return { ...next, [key]: { ...figures, [answer.id]: answer.value }, autofilled: answer.id }
 }
 

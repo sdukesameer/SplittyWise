@@ -90,7 +90,7 @@ async function signIn(page) {
   await clickText(page, 'button[type=submit]', /./)
   await sees(page, /Overall, you/)
 }
-const sees = (page, re) => page.waitForFunction((src) => new RegExp(src, 'i').test(document.body.innerText), { timeout: 6000 }, re.source)
+const sees = (page, re) => page.waitForFunction((src) => new RegExp(src, 'i').test(document.body.innerText), { timeout: 10000 }, re.source)
 const clickLabel = (page, label) => page.locator(`[aria-label="${label}"]:not([disabled])`).setTimeout(4000).click()
 /** A client-side move, so what was just written is still in the fake. */
 const go = (page, path) =>
@@ -108,7 +108,11 @@ async function clickText(page, selector, re) {
 }
 const text = (page) => page.evaluate(() => document.body.innerText)
 
-async function step(name, fn) {
+/* Each part has its own browser context and its own fake, so they run side
+   by side, a few at a time. */
+const parts = []
+const step = (name, fn) => parts.push(() => run(name, fn))
+async function run(name, fn) {
   try {
     await fn()
   } catch (e) {
@@ -119,7 +123,7 @@ async function step(name, fn) {
 console.log(`e2e against ${BASE}`)
 
 /* 1. Signing in ------------------------------------------------------------ */
-await step('sign in', async () => {
+step('sign in', async () => {
   const { page, ctx } = await newPage()
   await page.goto(BASE + '/', { waitUntil: 'networkidle0' })
   await page.type('input[type=email]', 'asha@example.com')
@@ -132,7 +136,7 @@ await step('sign in', async () => {
 })
 
 /* 2. Adding an expense changes the balance, and markup stays text ------------- */
-await step('add an expense', async () => {
+step('add an expense', async () => {
   const { page, ctx } = await newPage()
   await signIn(page)
   const net = () => page.evaluate(() => document.querySelector('.aurora .num, .aurora [data-money]')?.textContent ?? document.querySelector('.aurora').innerText)
@@ -163,7 +167,7 @@ await step('add an expense', async () => {
 })
 
 /* 3. Offline: kept, counted, and sent on reconnect ----------------------------- */
-await step('offline', async () => {
+step('offline', async () => {
   const { page, ctx } = await newPage({ mobile: true })
   await signIn(page)
   await page.setOfflineMode(true)
@@ -188,7 +192,7 @@ await step('offline', async () => {
 })
 
 /* 4. Repeating expenses and settings are written ------------------------------- */
-await step('recurring + settings', async () => {
+step('recurring + settings', async () => {
   const { page, ctx } = await newPage()
   await signIn(page)
   await go(page, '/recurring')
@@ -214,7 +218,7 @@ await step('recurring + settings', async () => {
 const ROUTES = ['/', '/groups', '/groups/00000000-0000-4000-8000-000000000101', '/groups/00000000-0000-4000-8000-000000000101/settings', '/friends/00000000-0000-4000-8000-000000000002', '/expense/00000000-0000-4000-8000-000000000201', '/activity', '/insights', '/account', '/recurring', '/categories', '/trash', '/help', '/admin']
 for (const mobile of [false, true]) {
   const where = mobile ? 'phone' : 'desktop'
-  await step(`routes ${where}`, async () => {
+  step(`routes ${where}`, async () => {
     const { page, ctx } = await newPage({ mobile })
     await signIn(page)
     for (const r of ROUTES) {
@@ -242,7 +246,7 @@ for (const mobile of [false, true]) {
 }
 
 /* 6. Admin tabs, search, launch shortcuts, old links, theme ----------------------- */
-await step('admin tabs', async () => {
+step('admin tabs', async () => {
   const { page, ctx } = await newPage()
   await signIn(page)
   await go(page, '/admin')
@@ -257,7 +261,7 @@ await step('admin tabs', async () => {
   await ctx.close()
 })
 
-await step('search, shortcuts and links', async () => {
+step('search, shortcuts and links', async () => {
   const { page, ctx } = await newPage()
   await signIn(page)
   await page.keyboard.down('Control')
@@ -290,6 +294,178 @@ await step('search, shortcuts and links', async () => {
   await ctx.close()
 })
 
+/* 7. The things people do every day ------------------------------------------------ */
+const FLAT = '/groups/00000000-0000-4000-8000-000000000101'
+/** Presses a button in the sheet on top. */
+const tap = async (page, re) => {
+  await page.waitForFunction((src) => [...(([...document.querySelectorAll('[role=dialog]')].at(-1))?.querySelectorAll('button') ?? [])].some((b) => !b.disabled && new RegExp(src, 'i').test(b.innerText)), { timeout: 5000 }, re.source)
+  await page.evaluate((src) => [...[...document.querySelectorAll('[role=dialog]')].at(-1).querySelectorAll('button')].find((b) => !b.disabled && new RegExp(src, 'i').test(b.innerText)).click(), re.source)
+  await sleep(350)
+}
+const noSheet = (page) => page.waitForFunction(() => !document.querySelector('[role=dialog]'), { timeout: 5000 })
+const row = (page, table, field, value) => page.evaluate((t, f, v) => globalThis.__mock[t].find((r) => r[f] === v), table, field, value)
+const fill = async (page, label, value) => {
+  const el = await page.waitForSelector(`[aria-label="${label}"]`, { timeout: 4000 })
+  await el.focus()
+  await el.evaluate((i) => i.select())
+  await page.keyboard.press('Backspace')
+  await el.type(value)
+}
+const clean = (page, what) => check(`no errors: ${what}`, !page.errors.length, page.errors.join(' | '))
+
+step('edit, comment, delete, undo', async () => {
+  const { page, ctx } = await newPage()
+  await signIn(page)
+  const id = '00000000-0000-4000-8000-000000000201'
+  await go(page, '/expense/' + id)
+  await sees(page, /Dinner at Toit/)
+  await clickLabel(page, 'Edit')
+  await fill(page, 'Description', 'Dinner at Toit, corrected')
+  const amount = await page.$('[role=dialog] input[inputmode]')
+  await amount.focus()
+  await amount.evaluate((i) => i.select())
+  await amount.type('3000')
+  await tap(page, /save changes/)
+  await noSheet(page)
+  await sees(page, /corrected/)
+  const e = await row(page, 'expenses', 'id', id)
+  check('an edit saves, and the split follows the new amount', Number(e.amount) === 3000 && e.expense_splits.every((x) => Number(x.amount) === 1000), JSON.stringify(e.expense_splits))
+  await page.type('[aria-label="Comment"]', 'Fixed the total')
+  await clickLabel(page, 'Send')
+  await sees(page, /Fixed the total/)
+  check('a comment is posted', true)
+  await clickLabel(page, 'Delete')
+  await sleep(400)
+  if (await page.$('[role=dialog]')) await tap(page, /delete/)
+  await page.waitForFunction((i) => globalThis.__mock.expenses.find((x) => x.id === i).deleted_at, { timeout: 4000 }, id)
+  await sees(page, /Deleted "/)
+  await clickText(page, '[aria-live] button', /^undo$/)
+  await page.waitForFunction((i) => !globalThis.__mock.expenses.find((x) => x.id === i).deleted_at, { timeout: 4000 }, id)
+  check('delete can be undone', true)
+  clean(page, 'editing')
+  await ctx.close()
+})
+
+step('every way to split', async () => {
+  const { page, ctx } = await newPage()
+  await signIn(page)
+  await go(page, FLAT)
+  await sees(page, /Blinkit groceries/)
+  const cases = [
+    ['exact', /^exact/, { 'Amount for You': '100', 'Amount for Ravi Kumar': '150', 'Amount for Meera Iyer': '50' }, [100, 150, 50]],
+    ['percent', /^percent/, { 'Percent for You': '50', 'Percent for Ravi Kumar': '30', 'Percent for Meera Iyer': '20' }, [150, 90, 60]],
+    ['shares', /^shares/, { 'Shares for You': '1', 'Shares for Ravi Kumar': '2', 'Shares for Meera Iyer': '3' }, [50, 100, 150]],
+    ['adjust', /^adjust/, { 'Extra for Ravi Kumar': '30' }, [90, 120, 90]],
+  ]
+  for (const [mode, chip, figures, want] of cases) {
+    await page.keyboard.press('n')
+    await fill(page, 'Description', `Split ${mode}`)
+    await page.type('[role=dialog] input[inputmode]', '300')
+    await tap(page, chip)
+    for (const [label, value] of Object.entries(figures)) await fill(page, label, value)
+    await tap(page, /^add (expense|it anyway)/)
+    if (await page.$('[role=dialog]')) await tap(page, /^add it anyway/)
+    await noSheet(page)
+    const e = await row(page, 'expenses', 'description', `Split ${mode}`)
+    const of = (n) => Number(e?.expense_splits.find((x) => x.user_id.endsWith('00' + n))?.amount ?? 0)
+    check(`${mode} split`, e?.split_mode === mode && want.every((v, i) => of(i + 1) === v), JSON.stringify(e?.expense_splits))
+  }
+  clean(page, 'splitting')
+  await ctx.close()
+})
+
+step('itemise a pasted order', async () => {
+  const { page, ctx } = await newPage({ mobile: true })
+  await signIn(page)
+  await go(page, FLAT)
+  await sees(page, /Blinkit groceries/)
+  await clickLabel(page, 'Add expense')
+  await page.waitForSelector('[aria-label="Description"]')
+  await tap(page, /receipt/)
+  await tap(page, /paste the order text/)
+  await page.type('[role=dialog] textarea', 'Onion 1 kg  ₹42\nAmul Butter 500 g  ₹258\nHandling Fee  ₹12')
+  await tap(page, /^read it/)
+  await tap(page, /use this split/)
+  await tap(page, /^add expense/)
+  await noSheet(page)
+  const e = await page.evaluate(() => globalThis.__mock.expenses[0])
+  check('a pasted order becomes an itemised expense', e.items?.length === 3 && Number(e.amount) === 312 && e.expense_splits.reduce((t, x) => t + Math.round(x.amount * 100), 0) === 31200, JSON.stringify([e.amount, e.items]))
+  clean(page, 'scanning')
+  await ctx.close()
+})
+
+step('settle up, undo, remind', async () => {
+  const { page, ctx } = await newPage()
+  await signIn(page)
+  await go(page, '/friends/00000000-0000-4000-8000-000000000002')
+  await sees(page, /Ravi owes you/)
+  await clickText(page, 'main button', /^remind$/)
+  await sees(page, /Reminder sent/)
+  check('a reminder is sent', true)
+  await clickText(page, 'main button', /^settle up$/)
+  await tap(page, /^record payment/)
+  await page.waitForFunction(() => globalThis.__mock.settlements.length === 3, { timeout: 4000 })
+  await sees(page, /settled up|square/)
+  check('settling up in full clears the balance', true)
+  await clickText(page, 'main button', /show \d+ settled/)
+  await sleep(300)
+  await clickText(page, 'main button', /^undo$/)
+  await tap(page, /undo the payment/)
+  await sees(page, /Ravi owes you/)
+  check('and undoing it brings the balance back', true)
+  clean(page, 'settling')
+  await ctx.close()
+})
+
+step('groups, categories, trash, repeats', async () => {
+  const { page, ctx } = await newPage()
+  await signIn(page)
+  await go(page, '/groups')
+  await sees(page, /Your groups/)
+  await clickText(page, 'main button', /^new group$/)
+  await page.type('[role=dialog] input', 'Office lunch')
+  await tap(page, /create group/)
+  await page.waitForFunction(() => /^\/groups\/./.test(location.pathname) && /Add people/.test(document.querySelector('main').innerText), { timeout: 5000 })
+  await clickText(page, 'main button', /^add people$/)
+  await tap(page, /Meera Iyer/)
+  await tap(page, /add to group/)
+  await noSheet(page)
+  check('a group is made and somebody added', (await page.evaluate(() => { const g = globalThis.__mock.groups.find((x) => x.name === 'Office lunch'); return globalThis.__mock.group_members.filter((m) => m.group_id === g.id).length })) === 2)
+
+  await go(page, '/categories')
+  await sees(page, /Your own/)
+  await clickText(page, 'main button', /^new$/)
+  await page.type('[role=dialog] input[placeholder^="Bike"]', 'Tuition')
+  await tap(page, /add category/)
+  await sees(page, /Tuition/)
+  check('a category is made', true)
+
+  await go(page, '/trash')
+  await sees(page, /Added by mistake/)
+  await clickLabel(page, 'Restore Added by mistake')
+  await page.waitForFunction(() => !globalThis.__mock.expenses.find((x) => x.description === 'Added by mistake').deleted_at, { timeout: 4000 })
+  check('a deleted expense is restored', true)
+
+  await go(page, FLAT)
+  await sees(page, /Blinkit groceries/)
+  await page.keyboard.press('n')
+  await fill(page, 'Description', 'Gym December')
+  await page.type('[role=dialog] input[inputmode]', '900')
+  await tap(page, /^repeats/)
+  await tap(page, /^start of every month/)
+  await tap(page, /^add expense/)
+  await noSheet(page)
+  const rule = await page.waitForFunction(() => globalThis.__mock.recurring_expenses.find((r) => /^Gym/.test(r.description)), { timeout: 4000 }).then((h) => h.jsonValue())
+  check('a repeating expense is set up for the 1st', rule.day_of_month === 1 && rule.next_run.endsWith('-01') && Number(rule.amount) === 900, JSON.stringify(rule))
+  clean(page, 'groups and the rest')
+  await ctx.close()
+})
+
+await Promise.all(
+  Array.from({ length: 4 }, async () => {
+    while (parts.length) await parts.shift()()
+  }),
+)
 await browser.close()
 server.close()
 console.log(`\n${passes} passed, ${failures} failed`)

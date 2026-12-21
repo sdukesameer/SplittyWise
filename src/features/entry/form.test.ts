@@ -50,6 +50,9 @@ describe('filling in the last blank', () => {
     f = withFigure(f, 'b', 5000, false)
     expect(f.autofilled).toBe(null)
     expect(f.exact).toEqual({ me: 2000, a: 1000, b: 5000 })
+    // Emptying a field to retype it must not fill it straight back in.
+    f = withFigure(f, 'b', 0, true)
+    expect(f.exact.b).toBe(undefined)
   })
   it('counts percentages to a hundred', () => {
     const f = withFigure(withFigure({ ...start(), mode: 'percent' }, 'me', 50, false), 'a', 20, false)
