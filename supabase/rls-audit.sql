@@ -17,7 +17,9 @@ with expected_tables(name) as (
          ('user_categories'),('nicknames'),('split_presets'),('expense_history'),
          -- Administration
          ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit'),
-         ('error_reports'),('test_signup_passes')
+         ('error_reports'),('test_signup_passes'),
+         -- Which digests have been sent. Server only.
+         ('notification_log')
 ),
 
 -- The admin tables no client may write to, whatever role it holds. Writes
@@ -26,7 +28,7 @@ with expected_tables(name) as (
 -- hand a signed-in user the ability to unban themselves.
 admin_tables(name) as (
   values ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit'),
-         ('test_signup_passes')
+         ('test_signup_passes'),('notification_log')
 ),
 
 -- 1. Row level security on every table. A single false here means any
@@ -47,7 +49,7 @@ present as (
   select
     'every expected table exists' as check,
     case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
-    coalesce(string_agg(e.name, ', '), 'all 23 present') as detail
+    coalesce(string_agg(e.name, ', '), 'all 24 present') as detail
   from expected_tables e
   where not exists (
     select 1 from pg_tables t
@@ -56,6 +58,7 @@ present as (
 ),
 
 -- 3. RLS with no policy denies everything, which is safe but breaks the app.
+--    A table no client was granted anything on needs none (notification_log).
 policied as (
   select
     'every RLS table has a policy' as check,
@@ -67,6 +70,8 @@ policied as (
       select 1 from pg_policies p
       where p.schemaname = 'public' and p.tablename = t.tablename
     )
+    and (has_any_column_privilege('authenticated', format('public.%I', t.tablename), 'select, insert, update')
+         or has_table_privilege('authenticated', format('public.%I', t.tablename), 'delete'))
 ),
 
 -- 4. A security-definer function that does not pin search_path can be

@@ -34,10 +34,10 @@ export function message(row) {
     body: clip(String(row.body || '').split(' · ').filter(Boolean).join('\n'), 400),
     // A rule that could not post is fixed on the rules page, not on any
     // one expense.
-    url: row.type === 'recurring_failed' ? '/#/recurring'
-      : row.expense_id ? '/#/expense/' + row.expense_id
-      : row.group_id ? '/#/group/' + row.group_id
-      : '/#/activity',
+    url: row.type === 'recurring_failed' ? '/recurring'
+      : row.expense_id ? '/expense/' + row.expense_id
+      : row.group_id ? '/groups/' + row.group_id
+      : '/activity',
     tag: 'n-' + row.id,
   };
 }

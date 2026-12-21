@@ -1,10 +1,14 @@
-# SplittyWise — static site, no build step.
+# SplittyWise: a Vite build in dist/, plus the functions beside it.
+# `npm run build` runs the unit tests and the CSP and secret checks too, so a
+# broken build never deploys.
 [build]
-  publish = "."
+  command = "npm run build"
+  publish = "dist"
 
 [build.environment]
+  NODE_VERSION = "24"
   # Netlify's secret scanner fails the build if it finds the value of ANY
-  # environment variable in the repo. SUPABASE_URL is in js/config.js on
+  # environment variable in the repo. SUPABASE_URL is in scripts/app-config.mjs on
   # purpose — it is the address the browser talks to, so it ships with the
   # app and cannot be secret. Same for SUPABASE_ANON_KEY, which only ever
   # grants what the RLS policies allow.
@@ -21,68 +25,24 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-# The admin console is its own page, so it must be matched before the
-# catch-all rewrite below. Netlify serves real files ahead of a non-forced
-# rewrite anyway, but relying on that would make a one-word change to the
-# rule silently serve the app in the console's place.
+# A built file that is gone (a tab open since the last deploy) must be a 404,
+# not the page below served as JavaScript.
 [[redirects]]
-  from = "/admin"
-  to = "/admin.html"
-  status = 200
+  from = "/assets/*"
+  to = "/404"
+  status = 404
 
-[[redirects]]
-  from = "/admin.html"
-  to = "/admin.html"
-  status = 200
-
-# Hash routing means the server only ever serves index.html, but this keeps
-# deep links working if a route is ever moved off the hash.
+# Every address is a page inside the app. Real files are served first.
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
 
-# ---------------------------------------------------------------------------
-#  Security headers
-#
-#  The CSP below is tight on scripts on purpose: the app has no inline
-#  <script> at all, so it does not need 'unsafe-inline' there. Each allowance
-#  is something the app genuinely uses:
-#
-#    cdn.jsdelivr.net        supabase-js — that one package at that one
-#                            version, not the whole CDN. jsDelivr serves any
-#                            npm package or GitHub repo, so allowing the host
-#                            would let an injected <script> load anybody's
-#                            code. Bump the path with the <script> tags in
-#                            index.html and admin.html.
-#    *.supabase.co           the database, auth, and signed receipt URLs
-#    wss://*.supabase.co     realtime notifications
-#    fonts.googleapis/gstatic  the Nunito typeface
-#    'unsafe-inline' on style  the app uses style="" attributes
-#
-#  If something breaks after a deploy, comment out this whole [[headers]]
-#  block, redeploy, and check the browser console for which directive
-#  blocked it — then add that one host back rather than dropping the lot.
-# ---------------------------------------------------------------------------
-
+# The Content-Security-Policy is in public/_headers, because the build fills
+# in this project's Supabase address. The rest are here.
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = """
-      default-src 'self';
-      script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/;
-      style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-      font-src 'self' https://fonts.gstatic.com;
-      img-src 'self' data: blob: https://*.supabase.co;
-      connect-src 'self' https://*.supabase.co wss://*.supabase.co;
-      manifest-src 'self';
-      frame-src 'none';
-      object-src 'none';
-      base-uri 'self';
-      form-action 'self';
-      frame-ancestors 'none';
-      upgrade-insecure-requests
-      """
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     # microphone=(self), not microphone=(). An empty allowlist disables the
@@ -96,17 +56,11 @@
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     X-Frame-Options = "DENY"
 
-# App code must never be stale, or a logged-in user can end up running last
-# week's JavaScript against this week's database.
+# Named by their contents, so they never change.
 [[headers]]
-  for = "/js/*"
+  for = "/assets/*"
   [headers.values]
-    Cache-Control = "public, max-age=0, must-revalidate"
-
-[[headers]]
-  for = "/css/*"
-  [headers.values]
-    Cache-Control = "public, max-age=0, must-revalidate"
+    Cache-Control = "public, max-age=31536000, immutable"
 
 # The service worker must always be revalidated, or a stale one can pin the
 # app to an old shell indefinitely.
@@ -115,13 +69,6 @@
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
     Service-Worker-Allowed = "/"
-
-# The console is not part of the app and must never be cached or indexed.
-[[headers]]
-  for = "/admin.html"
-  [headers.values]
-    Cache-Control = "no-store"
-    X-Robots-Tag = "noindex, nofollow"
 
 [[headers]]
   for = "/manifest.json"

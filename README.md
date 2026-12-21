@@ -3,8 +3,8 @@
 A Splitwise replica — split expenses with friends and groups, track who owes what,
 and settle up. No paywall on expense search, charts, or CSV export.
 
-Vanilla JavaScript, Supabase (Postgres + Auth + Storage + Realtime), deployed on
-Netlify. No build step, no framework, no `npm install`.
+React 19, TypeScript, Vite and Tailwind on the front; Supabase (Postgres, Auth,
+Storage, Realtime) behind it; deployed on Netlify with a few small functions.
 
 Amounts are in **INR (₹)** throughout.
 
@@ -12,8 +12,7 @@ Amounts are in **INR (₹)** throughout.
 
 ## Before you start
 
-This repo is the whole application. It has no build step, so there is nothing
-to compile — but it is **not** usable straight from a clone, because it needs
+This repo is the whole application, but it is **not** usable straight from a clone, because it needs
 a database of its own. Budget about twenty minutes.
 
 **You will need**
@@ -23,7 +22,7 @@ a database of its own. Budget about twenty minutes.
 | A [Supabase](https://supabase.com) account | Database, login, file storage | Free tier is enough |
 | A [Netlify](https://netlify.com) account | Hosting | Free tier is enough |
 | `git` | Cloning this repo | — |
-| Node 18+ | Only to run the tests. The app itself needs no Node | — |
+| Node 22+ | Building the app and running the tests | — |
 | The [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) | Strongly recommended — applying a 2,000-line schema by pasting it into a browser is how a half-applied schema happens | Free |
 
 **The shortest path that actually works**
@@ -38,16 +37,17 @@ supabase link --project-ref YOUR-PROJECT-REF
 ./scripts/db apply          # creates every table, policy and function
 ./scripts/db audit          # 16 checks, every one must read PASS
 
-# 2. Put YOUR project's URL and anon key in js/config.js  (section 3)
+# 2. Put YOUR project's URL and anon key in scripts/app-config.mjs  (section 3)
 # 3. Set the auth redirect URLs in the dashboard             (section 4.1)
-# 4. Serve it and sign up
-python3 -m http.server 8000
+# 4. Run it and sign up
+npm install
+npm run dev                 # http://localhost:5173
 ```
 
 Then deploy to Netlify (section 6). Sections 2 and 4 explain each step and
 what to check.
 
-> **`js/config.js` is committed with the original author's project URL and
+> **`scripts/app-config.mjs` is committed with the original author's project URL and
 > anon key.** The app will appear to work and write into somebody else's
 > database. **Replace both values before you sign up** — section 3.
 
@@ -75,8 +75,9 @@ what to check.
 ## 1. What it does
 
 Sign up, log in, log out, email confirmation and password reset all work end
-to end. Signing in lands on the app shell: four tabs (Friends, Groups,
-Activity, Account), a bell with an unread count, and the Add-expense button.
+to end. Signing in lands on the app shell: Home, Groups, Activity and
+Account as tabs on a phone and a sidebar on a computer, an unread count, and
+the Add-expense button. `N` adds, `Ctrl K` searches, `?` opens Help.
 
 Add friends by email, create groups, add an expense and split it equally or
 by exact amounts, see who owes whom, and settle up with partial payments.
@@ -99,8 +100,8 @@ have paid. Settling up can open a UPI app with the amount already filled,
 expenses can repeat on a schedule, and adding one works with no signal at
 all — it queues on the phone and syncs later.
 
-The amount field takes arithmetic (`240+80*2`), the accent colour and a
-true-black theme are yours to pick, and a balance can be shared as text
+The amount field takes arithmetic (`240+80*2`), light and dark themes
+follow your device or your choice, and a balance can be shared as text
 straight into WhatsApp.
 
 An order can be pasted as text rather than scanned, which parses exactly
@@ -160,8 +161,16 @@ see section 4.7.
 ### Running the tests
 
 ```bash
-for t in tests/*.test.js tests/*.test.mjs; do node "$t"; done
+npm test              # money, splits, dates, scanning; then the Netlify functions
+npm run test:e2e      # the built app in Chrome, against an in-memory database
+npm run dev:mock      # look around that same fake yourself, on port 5174
 ```
+
+`npm run build`, which Netlify runs, also type-checks, runs the unit tests,
+and fails if the security policy has been loosened or a secret reached the
+bundle.
+
+Against the live project:
 
 ```bash
 SITE_URL=https://your-site.netlify.app ./scripts/db e2e
@@ -169,8 +178,8 @@ SITE_URL=https://your-site.netlify.app ./scripts/db e2e
 ./scripts/db nets       # the SQL balance against the app's, on the real ledger
 ```
 
-**Run that one before letting anybody else near the app.** The seventeen
-suites below are static or arithmetic — they all passed while signup returned
+**Run `e2e` before letting anybody else near the app.** The other
+suites are static, arithmetic or against a fake — they all passed while signup returned
 a 500, because none of them ever signed anybody up. `e2e` does, over HTTP, as
 real users with real tokens, so RLS applies and triggers fire. It creates its
 own throwaway accounts on `example.com` and removes them afterwards. 73
@@ -185,37 +194,17 @@ it also checks that the same signup without a pass is turned away.
 `./scripts/db attack` checks that a pass does nothing for a real address,
 after it expires, or for a banned one.
 
-Twenty-four suites, no database and no browser needed:
+Where each kind of test lives:
 
-| Suite | Covers |
+| Tests | Cover |
 |---|---|
-| `balances.test.js` | Pairwise netting, per-group breakdown, payer's own split excluded, settlements both ways, ₹ formatting |
-| `splits.test.js` | Equal splits sum back to the total exactly, over 71,430 total/participant combinations |
-| `groups.test.js` | Member nets sum to zero, who-paid vs whose-share, debt simplification clears every balance, and who in a group is not a friend yet |
-| `emoji.test.js` | Description-to-icon guessing and rule precedence |
-| `prorate.test.js` | Fees allocated by order size, landing on the total exactly |
-| `scan.test.js` | Receipt parsing from realistic OCR output — including a real Blinkit screenshot where every ₹ was read as a "2" — and itemised splits |
-| `receipttext.test.mjs` | OCR.space's plain text turned into items and fees: pack sizes skipped, the struck-out MRP ignored, totals and order ids dropped, overlapping screenshots counted once |
-| `entry.test.js` | What the description field suggests, and when adding an expense asks "Already added?": same amount, day and people (or group), never the one being edited |
-| `scanfn.test.mjs` | The receipt reader function, actually called: a retired model name is not a dead end, quota and a bad key fall back rather than stranding the scan, and rupees land as integer paise |
-| `notifymail.test.mjs` | The email webhook, actually called: a repeat of the last mail is dropped while anything else gets through, one webhook delivered twice sends once, a refused send puts its claim back, and nothing reaches somebody who did not opt in |
-| `notifypush.test.mjs` | Phone notifications: what is sent decrypts on a simulated phone, the VAPID signature verifies, a webhook delivered twice buzzes once, dead devices are removed, muted types and your own actions send nothing |
-| `insights.test.js` | Categories, monthly buckets, search, and CSV including formula-injection guarding |
-| `splitmodes.test.js` | All five split modes, checked against the reference app's own on-screen numbers |
-| `payers.test.js` | Multiple payers: one payer still behaves identically, and several net into the fewest transfers |
-| `history.test.js` | Folding away settled history, shared groups, and scoping charts and exports by group, friend and month |
-| `upi.test.js` | UPI link building, and recurrence dates that must not drift |
-| `recurring.test.js` | Start and end of the month through short months and a leap year, the first repeat already named for its own month, where a paused rule picks up, a new amount landing every share on the total, and who a rule may be split between |
-| `templates.test.js` | Templates built from habit, and what is deliberately left out |
-| `rounding.test.js` | Whole-rupee rounding still landing on the total, and inferring a group's usual people |
-| `voice.test.js` | Spoken amounts in words as well as digits, and never inventing one |
-| `calc.test.js` | Arithmetic in the amount field, including what it must refuse, and that nothing but digits and signs can be typed into it |
-| `months.test.js` | The month in a repeating title moving with it — casing, abbreviations, the year wrapping, and every word that merely looks like a month being left alone |
-| `autofill.test.js` | The one split figure that has to follow from the others — and every case where it must keep its hands off — plus ordinal days |
-| `charthover.js` (in `wiring`) | That both pages share one hover helper, that it uses pointer events so a tap works, and that the hit areas are focusable |
-| `wiring.test.js` | That the app is actually connected: every RPC exists with the arguments passed, every column selected exists, every button has a handler, every screen can render, every CSS token is defined at the base, the accessibility floor holds, the offline shell is complete, and nothing is labelled as destructive without something behind it |
+| `src/domain/*.test.ts` | Everything about money: netting, five split modes, several payers, rounding, prorated fees, debt simplification, month rolling, recurrence dates, budgets, search, CSV, receipt text, voice and sums in the amount field |
+| `src/features/**/*.test.ts` | The expense form's rules, and changing a repeating expense |
+| `tests/server-*.test.mjs` | The Netlify functions, actually called with the network stubbed: receipt reading and its fallbacks, email and phone notifications (nothing sent twice, nothing to somebody who opted out), digests and the weekly push |
+| `tests/server-wiring.test.mjs` | The app against `schema.sql`: every function, argument, column and grant the client relies on exists |
+| `tests/ui-e2e.mjs` | The built app in Chrome under the production security policy: signing in, adding online and offline, settings, every page on desktop and phone |
 
-The whole database is one file: `supabase/schema.sql` — 23 tables, 48
+The whole database is one file: `supabase/schema.sql` — 24 tables, 48
 row-level-security policies, 9 private RLS helpers, 10 triggers and 27
 indexes, about 2,400 lines. It is written to be re-run: applying it twice is
 the same as applying it once.
@@ -275,7 +264,7 @@ expenses.
 It is genuinely useful for trying a destructive change safely, but it is a
 second environment to keep in step: apply the schema with
 `supabase db query --local -f supabase/schema.sql`, then point
-`js/config.js` at the local URL and anon key that `supabase status` prints.
+`scripts/app-config.mjs` at the local URL and anon key that `supabase status` prints.
 Remember to point it back.
 
 ### Creating the project
@@ -329,7 +318,7 @@ select table_name from information_schema.tables
 where table_schema = 'public' order by table_name;
 ```
 
-Expect exactly these twenty-three:
+Expect exactly these twenty-four:
 
 ```
 allowed_emails        groups
@@ -343,7 +332,7 @@ expense_payers        settlements
 expense_splits        split_presets
 expenses              test_signup_passes
 friendships           user_categories
-group_members
+group_members         notification_log
 ```
 
 The last five of those alphabetically — `admin_audit`, `allowed_emails`,
@@ -471,7 +460,7 @@ reminder still appears afterwards, the bucket is still there.
 
 ## 3. Connect the app
 
-**This step is mandatory, not configuration polish.** `js/config.js` is
+**This step is mandatory, not configuration polish.** `scripts/app-config.mjs` is
 committed with a working URL and anon key belonging to the original author's
 project. Until you replace them, the app runs and looks fine while reading and
 writing somebody else's database — and their RLS policies will let you create
@@ -481,14 +470,10 @@ an account there.
 2. Copy two values:
    - **Project URL** — looks like `https://abcdefghijklm.supabase.co`
    - **Project API keys → `anon` `public`** — a long string starting `eyJ…`
-3. Open `js/config.js` in this repo and paste them in:
-
-```js
-window.SPLITTYWISE_CONFIG = {
-  SUPABASE_URL: 'https://abcdefghijklm.supabase.co',
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJI...',
-};
-```
+3. Open `scripts/app-config.mjs` in this repo and replace the two values in
+   `DEFAULTS`: `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Or leave the file alone
+   and set both as environment variables in Netlify, which win. The build
+   refuses a `service_role` key.
 
 ### Is it safe to commit that key?
 
@@ -512,14 +497,14 @@ Go to **Authentication → URL Configuration**.
 **Site URL** — where confirmation and reset links send people. While developing:
 
 ```
-http://localhost:8000
+http://localhost:5173
 ```
 
 **Redirect URLs** — the allowlist of addresses a link may return to. Add both,
 one per line:
 
 ```
-http://localhost:8000/**
+http://localhost:5173/**
 https://your-site-name.netlify.app/**
 ```
 
@@ -662,7 +647,7 @@ Environment variables**:
 | Variable | Value |
 |---|---|
 | `SUPABASE_URL` | `https://YOUR-REF.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API Keys → `service_role`. **Secret** — it bypasses every RLS policy. Netlify env vars are server-side only, which is why it is safe here and would not be in `js/config.js`. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API Keys → `service_role`. **Secret** — it bypasses every RLS policy. Netlify env vars are server-side only, which is why it is safe here and would not be in `scripts/app-config.mjs`. |
 | `BREVO_API_KEY` | From step 1 |
 | `EMAIL_FROM` | The sender address you verified |
 | `EMAIL_FROM_NAME` | `SplittyWise` |
@@ -673,7 +658,7 @@ Environment variables**:
 Redeploy after setting them.
 
 > Setting `SUPABASE_URL` makes Netlify's secret scanner fail the build,
-> because that value is also in `js/config.js` — where it belongs.
+> because that value is also in `scripts/app-config.mjs` — where it belongs.
 > `netlify.toml` already exempts it; see
 > [If the build fails on "Secrets scanning found secrets"](#if-the-build-fails-on-secrets-scanning-found-secrets).
 
@@ -998,7 +983,7 @@ How it behaves:
   switch it on.
 - **No dependency.** The protocol (VAPID, RFC 8292; payload encryption, RFC
   8291) is written out with `node:crypto` in `netlify/lib/webpush.mjs`, so
-  the site keeps having no `package.json`. `tests/notifypush.test.mjs`
+  the site keeps having no `package.json`. `tests/server-notifypush.test.mjs`
   decrypts its output the way a phone does and verifies the signature.
 - **Nothing until configured.** Without the VAPID keys the function returns
   204, and the switch says the site is not set up yet.
@@ -1008,25 +993,80 @@ refusing the message comes back as a 502 with its reason. On iPhone, check
 **Settings → Notifications → SplittyWise** too — iOS can turn it off
 per app.
 
+### 4.12 How often you hear: email cadence, digests and the weekly push
+
+Each person chooses under **Settings → Notifications**:
+
+| Cadence | What arrives by email |
+|---|---|
+| `off` | Nothing. The bell and phone notifications only |
+| `instant` | One email per important event — section 4.7, unchanged |
+| `daily` | One digest a day at the hour they pick, batching everything since the last one |
+| `weekly` | One digest on Sunday at their hour: the week's activity and where they stand with each group and friend |
+| `monthly` | One digest on the 1st at their hour: the same, for the month that ended |
+
+Phone notifications (4.11) still arrive one per event whatever the cadence,
+switchable per type. On top of that, everybody with a device registered gets
+**one push on Sunday** — what they are owed and owe in total, and how many
+expenses and payments happened that week — at their email hour, or 9 a.m. if
+email is off. It is muted by the `weekly_summary` key in `notify_prefs`, like
+any other type.
+
+A digest **batches**: notifications of the same kind, by the same person, in
+the same group become one line — *Asha added 3 expenses in Flat 4B · ₹2,340*.
+Muted types and your own actions are left out, and a quiet day sends nothing.
+
+Stored on `profiles`: `email_cadence` (`off` | `instant` | `daily` | `weekly` |
+`monthly`, default `off`) and `email_hour` (0–23 local, default 8). The app
+writes them with a plain update of its own profile row. The older
+`email_notify` switch still works for old clients: a trigger keeps it equal to
+`email_cadence <> 'off'`, and switching it on means `instant`. Applying the
+schema migrates everyone once: `email_notify` on becomes `instant`, off
+becomes `off`.
+
+**How it runs.** `netlify/functions/digest.mjs` is a Netlify **Scheduled
+Function** (`5 * * * *`, every hour at five past, UTC). It reads the app's
+timezone from `app_settings` (Asia/Kolkata unless changed in the console) and
+finds who is due: daily every day, weekly on Sunday, monthly on the 1st, once
+the local hour reaches their `email_hour`. A run Netlify skips is caught up
+the next hour. Balances come from `public.digest_snapshot(user, since)`, which
+uses the same `sw.user_net()` and `sw.group_member_net()` as the month summary,
+so the digest cannot disagree with the app.
+
+Nothing goes out twice. Each digest or push is first claimed in
+`public.notification_log` (primary key: user, kind, period), and only a run
+whose insert actually wrote the row sends. A failed send deletes its claim so
+a later run retries. The notifications a digest covered are stamped
+`emailed_at`, so the next one starts after them. Clients cannot read or write
+`notification_log` or call `digest_snapshot()`; `./scripts/db attack` checks
+both.
+
+**Setup.** There is nothing new to configure. It uses the variables from 4.7
+(`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `BREVO_API_KEY`, `EMAIL_FROM`,
+optional `EMAIL_FROM_NAME`, `APP_URL`) and, for the weekly push, those from
+4.11 (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). There is no webhook: Netlify
+runs it on its own schedule once it is deployed. With only email set up it
+sends digests. With only push set up it sends the weekly push. With neither
+it does nothing. Each run's outcome is logged under **Netlify → Logs →
+Functions → digest**, and failures carry Brevo's or the push service's reason.
+
+Brevo's free tier is 300 emails a day. A daily digest costs one per person
+per day, however busy the day was.
+
 ---
 
 ## 5. Run it locally
 
-The app must be served over HTTP. Opening `index.html` directly as a `file://`
-URL breaks Supabase auth, because tokens are stored per-origin and `file://`
-has no usable origin.
-
-From the repo root:
-
 ```bash
-python3 -m http.server 8000
+npm install
+npm run dev          # http://localhost:5173, functions included
+npm run dev:lan      # the same, reachable from a phone on your network
+npm run dev:mock     # no database at all: made-up data, port 5174
 ```
 
-Then open <http://localhost:8000>.
-
-Any static server works — `npx serve -l 8000`, `php -S localhost:8000`, VS Code's
-Live Server. Just keep the port at **8000** so it matches the redirect URLs from
-step 4.1, or add your port there too.
+The functions read their secrets from the environment, so receipt reading and
+notifications need theirs set (sections 4.7 to 4.11). Keep the port in the
+redirect URLs from step 4.1.
 
 ---
 
@@ -1037,17 +1077,17 @@ step 4.1, or add your port there too.
    pick the repo and the `main` branch.
 3. Settings — `netlify.toml` in this repo already declares them, so leave the
    fields alone:
-   - **Build command**: *(empty)*
-   - **Publish directory**: `.`
+   - **Build command**: `npm run build`
+   - **Publish directory**: `dist`
 4. **Deploy site**.
 
-Deploys take a few seconds; there is nothing to compile. Every push to `main`
+A deploy takes about a minute. Every push to `main`
 redeploys automatically.
 
 ### If the build fails on "Secrets scanning found secrets"
 
 Netfliy fails a build if it finds the **value** of any environment variable
-anywhere in your repo. `js/config.js` contains your Supabase URL and anon key
+anywhere in your repo. `scripts/app-config.mjs` contains your Supabase URL and anon key
 by design — they are the address the browser talks to and the key it talks
 with, so they ship with the app. If you also set either as an environment
 variable (section 4.7 asks for `SUPABASE_URL`), the scanner sees the same
@@ -1066,11 +1106,6 @@ catching it would be a genuine save rather than a nuisance. If a build ever
 fails naming *that* key, do not add it to the list — find and remove the
 value, and rotate the key in Supabase.
 
-### Alternative: drag and drop
-
-For a one-off, Netlify's **Deploys** tab accepts a folder dragged straight onto
-it. Fine for a quick look, but you lose auto-deploy on push.
-
 ---
 
 ## 7. Point Supabase at your live URL
@@ -1087,7 +1122,7 @@ Configuration**:
 - Keep **both** entries in Redirect URLs, so local development still works:
 
 ```
-http://localhost:8000/**
+http://localhost:5173/**
 https://your-site-name.netlify.app/**
 ```
 
@@ -1119,9 +1154,8 @@ Safari offers.
 
 ### After a deploy
 
-The service worker updates itself on the next launch. If an installed copy
-looks stale, force-quit it and reopen. Bumping `CACHE` in `sw.js` guarantees
-the old shell is discarded.
+An open app shows *A new version is ready* with a Reload button. Every build
+replaces the old cached copy by itself; there is no version to bump.
 
 ---
 
@@ -1167,7 +1201,7 @@ It must return `[]`. Anything else means a policy is wrong.
 ## 10. Troubleshooting
 
 **"SplittyWise is not configured yet"**
-`js/config.js` still has placeholders. Redo [step 3](#3-connect-the-app).
+`scripts/app-config.mjs` still has placeholders. Redo [step 3](#3-connect-the-app).
 
 **Blank screen, console says `Failed to fetch`**
 The Project URL is wrong or the project is paused. Free Supabase projects pause
@@ -1201,7 +1235,7 @@ on conflict (id) do nothing;
 **Changes not showing after a deploy**
 Hard-reload: `Cmd/Ctrl + Shift + R`. On an installed home-screen app,
 force-quit and reopen — the service worker picks up the new version on
-launch. If it persists, bump `CACHE` in `sw.js` and redeploy.
+launch. If it persists, clear the site's data in the browser.
 
 **Something broke right after deploying, and the console mentions CSP**
 The Content-Security-Policy in `netlify.toml` blocked a request. Open the
@@ -1268,15 +1302,6 @@ refuses outright and never shows a prompt. It must be `microphone=(self)`,
 which is what `netlify.toml` now sets. Checking the browser's site
 permissions is a dead end: the page never gets far enough to ask.
 
-**The accent colour looks like it resets on every launch**
-
-It was being applied twice: `js/theme.js` runs before the first frame and set
-the theme, but the accent was applied later from `js/shell.js` — so every
-launch painted the default teal and then snapped to the saved colour. The
-accent now lives in `theme.js` alongside the theme, and `shell.js` reuses it
-rather than keeping a second copy. If you see this again, check that
-`js/theme.js` is still the first script in `index.html`.
-
 **A picture will not upload**
 It is re-encoded on the device until it fits under 100 KB. A very large or
 very detailed image can fail that after several attempts, and the toast says
@@ -1302,42 +1327,29 @@ bring it back to the foreground, so nothing is lost either way.
 ## 11. How it is put together
 
 ```
-index.html              every screen, as hidden <section data-screen> blocks
-css/app.css             design tokens + components, dark-first
+src/domain/             the rules about money, dates and splits. No React, no
+                        network, and where most of the tests are
+src/lib/                Supabase client, the ledger, offline outbox, sign-in,
+                        theme, push, install and update
+src/features/           the bigger pieces: the expense form and scanner,
+                        settling up, groups, categories, charts, search
+src/routes/             one file per page
+src/components/         the shell (sidebar and tabs) and shared controls
+src/index.css           design tokens, dark and light
+public/                 service worker, manifest, icons, the security policy
+scripts/app-config.mjs  your two Supabase values
 scripts/db              the handful of Supabase CLI commands this needs
-js/config.js            your two Supabase values — the only file you edit
-js/db.js                Supabase client
-js/ui.js                screens, toasts, bottom sheet, form plumbing
-js/auth.js              signup, login, logout, password reset, session, routing
-js/balances.js          money, generated avatars, the balance engine
-js/shell.js             tabs, header, theme, Account tab, Activity feed
-js/friends.js           friends list, add/remove, filters, one friend's page
-js/emoji.js             description-to-icon guessing, and the picker
-js/image.js             squeezes a picture under 100 KB before upload
-js/categories.js        your own categories, and monthly caps
-js/trash.js             deleted things, and restoring them
-js/voice.js             speaking an expense instead of typing it
-js/lock.js              Face ID or fingerprint on the installed app
-js/expense.js           add/edit form, splitting, one expense's page
-js/groups.js            groups list, one group's page, membership, settings
-js/settle.js            recording payments, and the plan to clear a group
-js/scan.js              receipt reading, paste parsing, itemised assignment
-js/insights.js          hand-drawn SVG charts and CSV export
-js/search.js            expense search
-js/realtime.js          live notifications, and resync on foreground
-js/pwa.js               service worker registration and install prompts
-js/theme.js             applies the saved theme before first paint
-manifest.json           web app manifest
-sw.js                   service worker: app shell cache, offline fallback
-supabase/rls-audit.sql  security and ledger-integrity audit
-tests/                  twenty-four suites, no database or browser needed
-icons/                  app icon: SVG source + 5 rendered PNG sizes
 supabase/schema.sql     tables, RLS policies, RPCs, triggers, storage
-netlify.toml            publish settings, redirects, security headers
-netlify/functions/      optional email (4.7) and phone (4.11) notifications,
-                        the admin API (12), the signup gate, and the receipt
-                        reader (4.9)
+supabase/rls-audit.sql  security and ledger-integrity audit
+netlify/functions/      email and phone notifications (4.7, 4.11), digests
+                        (4.12), the admin API (12), the receipt reader (4.9)
+netlify.toml            build settings, redirects, headers
+tests/                  function, schema and browser suites
 ```
+
+Every figure on screen comes from one object, the ledger (`src/lib/ledger.ts`),
+loaded once and refreshed when somebody else changes something. The functions
+in `src/domain/balances.ts` turn it into balances.
 
 ### The database
 
@@ -1393,14 +1405,14 @@ address without exposing the table.
 
 ## 12. The admin console
 
-At `/admin` on your deployed site. Not linked from the app, not indexable,
-and not in the offline cache — an ordinary user never downloads any of it.
+At `/admin`, a page inside the app that only administrators are shown. Hiding
+it is a courtesy: the database refuses everybody else.
 
 ### There is no admin password
 
 The obvious design is a username of `admin` and a password in an environment
 variable. It cannot work here, and it is worth being clear why: this is a
-static site. `js/config.js` is delivered to the browser, and a Netlify
+static site. Everything in it is delivered to the browser, and a Netlify
 environment variable is only readable by a Netlify Function — never by the
 page. Any password the page could check is a password the visitor already
 has. And "sign in as anyone" needs the `service_role` key, which bypasses
@@ -1425,19 +1437,9 @@ So instead:
 
 ### 12.1 Signing in, and finding it
 
-**Account → Admin**, on the chip beside your name. It is only rendered when
-`profiles.is_admin` is true for you, and it is the only way in from an
-installed app — a home-screen app has no address bar to type `/admin` into.
-`/admin` is inside the manifest scope, so it opens in the same standalone
-window, and the **App** link in the console's header comes back.
-
-If you are already signed in to the app, `/admin` opens straight into the
-console — both pages are the same origin and share one session, so there is
-nothing to sign in to twice. The form only appears for someone who is not
-signed in at all.
-
-Signed in but not an admin? It says so and leaves your app session alone.
-Opening `/admin` must never be a way to get logged out of SplittyWise.
+**Account → Admin console**, or **Admin** in the sidebar. Both appear only when
+`profiles.is_admin` is true for you. It uses the session you already have.
+Anybody else who opens `/admin` is told it is for admins and stays signed in.
 
 ### 12.2 Make yourself the first admin
 
@@ -1695,15 +1697,13 @@ These changes needed a hand:
 | The `receipts` bucket is gone — receipts are read on the device and the image is discarded | `./scripts/db empty-receipts`, then delete the bucket in the dashboard. [Details](#deleting-the-old-receipts-bucket) — Supabase refuses to let SQL delete a bucket |
 | `groups.settle_up_on` (one fixed date) became `groups.settle_up_day` (a day of the month, reminded monthly) | Nothing. The schema copies the day across and drops the old column |
 
-If a `git pull` brings a new `sw.js` cache version, that is deliberate — it
-is how a stale shell is thrown away.
 
 ---
 
 ## The one thing still outstanding
 
 Balances are derived from the whole ledger on the device, which is why they
-can never drift — but it means `loadLedger` fetches every live expense at
+can never drift — but it means `fetchLedger` fetches every live expense at
 each launch. That is imperceptible at a few hundred and a noticeable pause
 approaching a couple of thousand.
 
@@ -1718,29 +1718,3 @@ speed nobody needs yet.
 The soft-delete filter (`deleted_at is null`) and the per-user index on it
 are already in place, so the query that summarisation would replace is at
 least the right shape.
-
-## What was built, in order
-
-Kept as a record of how the app was put together, and as a map of where each
-piece of behaviour lives.
-
-| | | Where |
-|---|---|---|
-| Data model, RLS, app icon | | `supabase/schema.sql`, `icons/` |
-| Auth — signup, login, reset | | `js/auth.js` |
-| Shell, tab bar, theming, Account tab | | `js/shell.js`, `js/theme.js` |
-| Friends and balances | | `js/friends.js`, `js/balances.js` |
-| Groups | | `js/groups.js`, `js/groupsettings.js` |
-| Expenses, splits, edit, delete | | `js/expense.js` |
-| Settle up, debt simplification | | `js/settle.js`, `simplifyDebts()` |
-| Itemised receipt scanning | | `js/scan.js` |
-| Charts, search, CSV export | | `js/insights.js`, `js/search.js` |
-| PWA install, offline, realtime | | `js/pwa.js`, `js/outbox.js`, `js/realtime.js`, `sw.js` |
-| Deploy hardening, CSP, audit | | `netlify.toml`, `supabase/rls-audit.sql` |
-| Five split modes | | `computeSplit()` in `js/balances.js` |
-| Multiple payers, invite links | | `js/expense.js`, `js/invite.js` |
-| Notes, cover photos, whiteboard | | `js/groupsettings.js`, `js/image.js` |
-| Nudges, settled-history collapse | | `js/friends.js`, `js/shell.js` |
-| Recurring expenses, trash, categories | | `js/recurring.js`, `js/trash.js`, `js/categories.js` |
-| Voice entry, app lock | | `js/voice.js`, `js/lock.js` |
-| Monthly settle-up day, self-notifications, email | | `run_due_settle_reminders()`, `netlify/functions/` |

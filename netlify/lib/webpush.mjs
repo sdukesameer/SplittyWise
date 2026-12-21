@@ -13,7 +13,7 @@
 //    RFC 8291  the payload, encrypted to the browser's key (aes128gcm,
 //              RFC 8188), so the push service cannot read it
 //
-//  tests/notifypush.test.mjs decrypts what this produces with the browser's
+//  tests/server-notifypush.test.mjs decrypts what this produces with the browser's
 //  side of the exchange and verifies the signature, so a mistake here fails
 //  a test rather than silently dropping every notification.
 //

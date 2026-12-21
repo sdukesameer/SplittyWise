@@ -60,6 +60,11 @@ begin
   insert into public.admin_audit (actor_id, actor_email, action)
   values (victim, 'probe@example.com', 'probe') returning id into probe;
 
+  -- And a digest claim, so "cannot read notification_log" is not passing
+  -- merely because no digest has gone out yet.
+  insert into public.notification_log (user_id, kind, period)
+  values (victim, 'weekly_push', 'attack-probe') on conflict do nothing;
+
   perform set_config('request.jwt.claims',
     json_build_object('sub', attacker::text, 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -353,6 +358,112 @@ begin
     out := out || format('%s - a stranger''s pictures cannot be listed (%s visible)',
       case when n = 0 then 'PASS' else 'FAIL' end, n) || E'\n';
   end if;
+
+  -- ---- 8d. digests are the server's business ----------------------------
+  --
+  -- notification_log is the claim that stops a digest going out twice, and
+  -- digest_snapshot() reads anybody's ledger by id. Neither is a client's:
+  -- reading the log tells you when somebody was mailed, writing it would
+  -- pre-claim (and so suppress) their digest, and the snapshot is their
+  -- whole balance sheet.
+  begin
+    select count(*) into n from public.notification_log;
+    out := out || format('FAIL - notification_log is readable by a client (%s rows)', n) || E'\n';
+  exception when others then
+    out := out || 'PASS - notification_log is not client-readable (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    insert into public.notification_log (user_id, kind, period)
+    values (victim, 'digest_daily', 'attack-' || gen_random_uuid());
+    out := out || 'FAIL - a client can suppress somebody''s digest by claiming it' || E'\n';
+  exception when others then
+    out := out || 'PASS - nobody can claim another person''s digest (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    insert into public.notification_log (user_id, kind, period)
+    values (attacker, 'digest_daily', 'attack-' || gen_random_uuid());
+    out := out || 'FAIL - a client can write its own digest claims' || E'\n';
+  exception when others then
+    out := out || 'PASS - nor even their own (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    delete from public.notification_log;
+    get diagnostics n = row_count;
+    out := out || format('%s - notification_log cannot be emptied (%s rows deleted)',
+      case when n = 0 then 'PASS' else 'FAIL' end, n) || E'\n';
+  exception when others then
+    out := out || 'PASS - notification_log cannot be emptied (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    perform public.digest_snapshot(victim, now() - interval '7 days');
+    out := out || 'FAIL - a client can read somebody''s balances through digest_snapshot()' || E'\n';
+  exception when others then
+    out := out || 'PASS - digest_snapshot() refuses a signed-in user (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    perform public.digest_snapshot(attacker, now() - interval '7 days');
+    out := out || 'FAIL - digest_snapshot() runs for a client asking about themselves' || E'\n';
+  exception when others then
+    out := out || 'PASS - even for their own account (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  set local role anon;
+  begin
+    perform public.digest_snapshot(victim, now() - interval '7 days');
+    out := out || 'FAIL - an anonymous caller can run digest_snapshot()' || E'\n';
+  exception when others then
+    out := out || 'PASS - digest_snapshot() refuses an anonymous caller (' || SQLSTATE || ')' || E'\n';
+  end;
+  begin
+    select count(*) into n from public.notification_log;
+    out := out || format('FAIL - notification_log is readable anonymously (%s rows)', n) || E'\n';
+  exception when others then
+    out := out || 'PASS - nor can an anonymous caller read notification_log (' || SQLSTATE || ')' || E'\n';
+  end;
+  set local role authenticated;
+
+  -- Choosing a cadence is the client's, through the ordinary profile
+  -- update — and the old email_notify switch must follow it, both ways.
+  begin
+    update public.profiles set email_cadence = 'weekly', email_hour = 20
+     where id = attacker;
+    select email_notify into ok from public.profiles where id = attacker;
+    out := out || format('%s - you can choose a weekly digest at 20:00 (email_notify=%s)',
+      case when ok then 'PASS' else 'FAIL' end, ok) || E'\n';
+
+    update public.profiles set email_notify = false where id = attacker;
+    out := out || format('%s - an old client switching email off sets the cadence to off (%s)',
+      case when (select email_cadence from public.profiles where id = attacker) = 'off'
+           then 'PASS' else 'FAIL' end,
+      (select email_cadence from public.profiles where id = attacker)) || E'\n';
+
+    update public.profiles set email_notify = true where id = attacker;
+    out := out || format('%s - and switching it on means instant (%s)',
+      case when (select email_cadence from public.profiles where id = attacker) = 'instant'
+           then 'PASS' else 'FAIL' end,
+      (select email_cadence from public.profiles where id = attacker)) || E'\n';
+  exception when others then
+    out := out || 'FAIL - a user cannot set their own email cadence: ' || SQLERRM || E'\n';
+  end;
+
+  begin
+    update public.profiles set email_cadence = 'hourly' where id = attacker;
+    out := out || 'FAIL - an unknown email cadence was accepted' || E'\n';
+  exception when others then
+    out := out || 'PASS - only the five cadences are accepted (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    update public.profiles set email_hour = 24 where id = attacker;
+    out := out || 'FAIL - an email hour of 24 was accepted' || E'\n';
+  exception when others then
+    out := out || 'PASS - the email hour must be 0-23 (' || SQLSTATE || ')' || E'\n';
+  end;
 
   -- ---- 9. the legitimate paths must still work --------------------------
   begin

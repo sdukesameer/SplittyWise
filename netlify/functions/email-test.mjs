@@ -69,7 +69,7 @@ export default async (request) => {
       'You will get one when somebody adds an expense that involves you, ' +
       'records a payment, nudges you, or adds you to a group — at most one ' +
       'every fifteen minutes. Not for anything you do yourself.',
-      appUrl ? { href: appUrl + '/#/activity', label: 'Open SplittyWise' } : null),
+      appUrl ? { href: appUrl + '/activity', label: 'Open SplittyWise' } : null),
     text: 'If you are reading this, SplittyWise email notifications are ' +
           'set up correctly. You will not get one for your own actions.',
   });

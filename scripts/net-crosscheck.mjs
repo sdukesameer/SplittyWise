@@ -1,4 +1,4 @@
-// Compares sw.group_member_net() against SW.groupMemberNets() on the real
+// Compares sw.group_member_net() against groupMemberNets() on the real
 // ledger, member by member.
 //
 // Balances are derived on the device by design, and now also in SQL so a
@@ -6,6 +6,7 @@
 // will drift; an email that disagrees with the app is worse than no email.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { loadDomain } from './load-domain.mjs';
 
 const q = (sql) => {
   fs.writeFileSync('/tmp/sw-net.sql', sql);
@@ -56,14 +57,12 @@ const sqlNets = q(`
   from public.group_members gm`);
 
 // Load the real client engine and give it a ledger in the shape it expects.
-global.window = {};
-global.window.SW = global.SW = {};
-new Function('window', 'SW', fs.readFileSync('js/balances.js', 'utf8'))(global.window, global.SW);
+const { groupMemberNets, friendBalances, overallNet } = await loadDomain('balances');
 
 const byGroup = {};
 members.forEach((m) => { (byGroup[m.group_id] ||= []).push(m.user_id); });
 
-SW.ledger = {
+const ledger = {
   me: members[0] ? members[0].user_id : null,
   members: byGroup,
   people: {},
@@ -77,7 +76,7 @@ SW.ledger = {
 
 let compared = 0, bad = 0;
 for (const g of groups) {
-  const clientNets = SW.groupMemberNets(g.id).nets;
+  const clientNets = groupMemberNets(ledger, g.id).nets;
   for (const row of sqlNets.filter((r) => r.group_id === g.id)) {
     compared++;
     const fromSql = Math.round(Number(row.net) * 100);          // paise
@@ -122,10 +121,9 @@ let overallBad = 0;
 for (const person of people) {
   const others = people.filter((o) => o.id !== person.id).map((o) => o.id);
 
-  // A new object each time, so friendBalances() cannot serve its memo.
-  SW.ledger = Object.assign({}, SW.ledger, { me: person.id, friendIds: others });
+  const L = { ...ledger, me: person.id, friendIds: others };
 
-  const fromClient = SW.overallNet(SW.friendBalances());
+  const fromClient = overallNet(friendBalances(L));
   const fromSql = Math.round(Number(person.net) * 100);
   if (fromSql !== fromClient) {
     overallBad++;

@@ -307,6 +307,32 @@ alter table public.notifications add column if not exists emailed_at timestamptz
 -- if no device received it. Covered by the is_read-only update grant below,
 -- so nobody can stamp their own rows to suppress them.
 alter table public.notifications add column if not exists pushed_at timestamptz;
+
+-- How, and how often, somebody is emailed — one choice per person:
+--   off      no email; the bell and the phone only
+--   instant  one mail per important event (notify-email.mjs)
+--   daily    one digest a day, at email_hour local time
+--   weekly   one digest on Sunday, at email_hour
+--   monthly  one digest on the 1st, at email_hour
+-- Digests are sent by netlify/functions/digest.mjs; see README 4.12.
+--
+-- Replaces the email_notify switch, which stays — older clients still write
+-- it — and is kept in step by sync_email_cadence() below: email_notify is
+-- always exactly (email_cadence <> 'off'). The backfill maps the switch
+-- across once; on a re-run there is nothing left to fill.
+alter table public.profiles add column if not exists email_cadence text;
+alter table public.profiles add column if not exists email_hour int not null default 8;
+update public.profiles
+   set email_cadence = case when email_notify then 'instant' else 'off' end
+ where email_cadence is null;
+alter table public.profiles alter column email_cadence set default 'off';
+alter table public.profiles alter column email_cadence set not null;
+alter table public.profiles drop constraint if exists profiles_email_cadence_check;
+alter table public.profiles add constraint profiles_email_cadence_check
+  check (email_cadence in ('off','instant','daily','weekly','monthly'));
+alter table public.profiles drop constraint if exists profiles_email_hour_check;
+alter table public.profiles add constraint profiles_email_hour_check
+  check (email_hour between 0 and 23);
 alter table public.groups        add column if not exists settle_up_on date;
 alter table public.groups        add column if not exists settle_up_day int;
 
@@ -538,7 +564,8 @@ create policy profiles_update on public.profiles
 -- is_admin keeps its trigger as well, so it is refused twice over.
 revoke update on public.profiles from authenticated, anon;
 grant update (full_name, avatar_emoji, upi_id, avatar_path,
-              notify_prefs, ui_prefs, email_notify, updated_at)
+              notify_prefs, ui_prefs, email_notify, email_cadence, email_hour,
+              updated_at)
   on public.profiles to authenticated;
 
 -- ---- friendships -----------------------------------------------------------
@@ -4096,6 +4123,202 @@ begin
 end $$;
 
 -- ============================================================================
+--  12b. EMAIL CADENCE AND DIGESTS
+--
+--  profiles.email_cadence / email_hour (added in section 1) say how often
+--  somebody is emailed. netlify/functions/digest.mjs runs hourly, sends the
+--  daily, weekly and monthly digests and the Sunday push, and records each in
+--  notification_log. README 4.12.
+-- ============================================================================
+
+-- email_notify is what older clients write; email_cadence is what they mean
+-- now. Whichever one an update changed wins, and the other is set to agree:
+--
+--   email_cadence written       email_notify := cadence <> 'off'
+--   email_notify switched on    cadence 'off' becomes 'instant' (what the
+--                               switch always meant); any digest is kept
+--   email_notify switched off   cadence := 'off'
+--
+-- So email_notify is always exactly (email_cadence <> 'off'), and an old
+-- client toggling it cannot leave the two contradicting each other.
+create or replace function public.sync_email_cadence()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.email_cadence = 'off' and new.email_notify then
+      new.email_cadence := 'instant';
+    end if;
+  elsif new.email_cadence is distinct from old.email_cadence then
+    null;   -- the new column was written; it wins
+  elsif new.email_notify is distinct from old.email_notify then
+    new.email_cadence := case
+      when not new.email_notify then 'off'
+      when old.email_cadence = 'off' then 'instant'
+      else old.email_cadence end;
+  end if;
+  new.email_notify := new.email_cadence <> 'off';
+  return new;
+end $$;
+
+drop trigger if exists on_profile_email_cadence on public.profiles;
+create trigger on_profile_email_cadence
+  before insert or update of email_cadence, email_notify on public.profiles
+  for each row execute function public.sync_email_cadence();
+
+-- One row per digest or weekly push sent, keyed on who, what and which
+-- period ('2026-12-22' for a day, 'W2026-12-20' for the week ending that
+-- Sunday, '2026-12' for a month). The function inserts the row *before*
+-- sending, ignoring duplicates, and sends only when its insert returned a
+-- row — so two runs, or one retried, cannot mail anybody twice. A failed
+-- send deletes its row so a later run can try again.
+--
+-- Server-only. RLS is on with no policy, and every client grant is revoked:
+-- a user able to write here could pre-claim their own digests (harmless) or,
+-- were the user_id unchecked, anybody else's (not).
+create table if not exists public.notification_log (
+  user_id  uuid not null references public.profiles(id) on delete cascade,
+  kind     text not null check (kind in ('digest_daily','digest_weekly',
+                                         'digest_monthly','weekly_push')),
+  period   text not null,
+  sent_at  timestamptz not null default now(),
+  primary key (user_id, kind, period)
+);
+create index if not exists idx_notification_log_period on public.notification_log (period);
+create index if not exists idx_notification_log_last
+  on public.notification_log (user_id, kind, sent_at desc);
+
+alter table public.notification_log enable row level security;
+revoke all on public.notification_log from anon, authenticated;
+grant select, insert, update, delete on public.notification_log to service_role;
+
+-- ---------------------------------------------------------------------------
+--  Where somebody stands, for a digest
+--
+--  {
+--    net:      overall position (sw.user_net — the app's headline figure)
+--    groups:   [{ id, name, emoji, net }]  groups they are in and not square
+--    friends:  [{ id, name, net }]         friends, outside any group, not
+--                                          square
+--    other:    what is left of net once groups and friends are accounted
+--              for — expenses outside groups with several payers, which have
+--              no single counterparty, and groups since left. Usually 0.
+--    activity: { expenses, settlements, share } since p_since — expenses and
+--              payments involving them, and their share of those expenses
+--    since:    p_since
+--  }
+--  Positive means they are owed, negative that they owe. groups + friends +
+--  other always add up to net.
+--
+--  Friends: an expense outside a group with one payer is "everybody on the
+--  split owes the payer their share" — exactly what the app's own pairwise
+--  netting gives for one payer — and a payment outside a group cancels that
+--  much between its two people.
+--
+--  Service role only: it reads anybody's ledger by id, so no client may
+--  call it (grants below, and the check on its first line). The attack suite
+--  tries.
+-- ---------------------------------------------------------------------------
+create or replace function public.digest_snapshot(p_user uuid, p_since timestamptz)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  overall   numeric := 0;
+  ingroups  numeric := 0;
+  infriends numeric := 0;
+  v_groups  jsonb;
+  v_friends jsonb;
+  n_exp     int;
+  n_set     int;
+  share     numeric;
+begin
+  if coalesce(auth.role(), '') in ('anon', 'authenticated') then
+    raise exception 'digest_snapshot is for the server only.'
+      using errcode = 'insufficient_privilege';
+  end if;
+  if p_user is null then return null; end if;
+
+  overall := sw.user_net(p_user);
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+             'id', g.id, 'name', g.name, 'emoji', g.emoji, 'net', round(g.net, 2))
+           order by abs(g.net) desc, g.name) filter (where round(g.net, 2) <> 0), '[]'::jsonb),
+         coalesce(sum(g.net), 0)
+    into v_groups, ingroups
+  from (select gr.id, gr.name, gr.emoji, sw.group_member_net(gr.id, p_user) as net
+        from public.groups gr
+        join public.group_members gm on gm.group_id = gr.id and gm.user_id = p_user) g;
+
+  with mine as (
+    select e.id, e.payer_id,
+           (select count(*) from public.expense_payers ep where ep.expense_id = e.id) as npay,
+           (select min(ep.user_id::text)::uuid from public.expense_payers ep
+             where ep.expense_id = e.id) as onepay
+    from public.expenses e
+    where e.group_id is null and e.deleted_at is null
+      and (e.payer_id = p_user
+           or exists (select 1 from public.expense_splits es
+                      where es.expense_id = e.id and es.user_id = p_user)
+           or exists (select 1 from public.expense_payers ep
+                      where ep.expense_id = e.id and ep.user_id = p_user))
+  ), single as (
+    select id, case when npay = 0 then payer_id else onepay end as payer
+    from mine where npay <= 1
+  ), edges as (
+    -- they paid: everyone else on the split owes them their share
+    select es.user_id as friend, es.amount as amt
+    from single s join public.expense_splits es on es.expense_id = s.id
+    where s.payer = p_user and es.user_id <> p_user
+    union all
+    -- somebody else paid: they owe that person their own share
+    select s.payer, -es.amount
+    from single s join public.expense_splits es
+      on es.expense_id = s.id and es.user_id = p_user
+    where s.payer <> p_user
+    union all
+    select st.to_user, st.amount from public.settlements st
+     where st.group_id is null and st.deleted_at is null and st.from_user = p_user
+    union all
+    select st.from_user, -st.amount from public.settlements st
+     where st.group_id is null and st.deleted_at is null and st.to_user = p_user
+  ), nets as (
+    select friend, sum(amt) as net from edges group by friend
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+             'id', n.friend, 'name', coalesce(p.full_name, ''), 'net', round(n.net, 2))
+           order by abs(n.net) desc, p.full_name) filter (where round(n.net, 2) <> 0), '[]'::jsonb),
+         coalesce(sum(n.net), 0)
+    into v_friends, infriends
+  from nets n left join public.profiles p on p.id = n.friend;
+
+  select count(*),
+         coalesce(sum((select coalesce(sum(es.amount), 0) from public.expense_splits es
+                       where es.expense_id = e.id and es.user_id = p_user)), 0)
+    into n_exp, share
+  from public.expenses e
+  where e.deleted_at is null
+    and e.created_at >= coalesce(p_since, now() - interval '7 days')
+    and (e.payer_id = p_user
+         or exists (select 1 from public.expense_splits es
+                    where es.expense_id = e.id and es.user_id = p_user)
+         or exists (select 1 from public.expense_payers ep
+                    where ep.expense_id = e.id and ep.user_id = p_user));
+
+  select count(*) into n_set
+  from public.settlements st
+  where st.deleted_at is null
+    and st.created_at >= coalesce(p_since, now() - interval '7 days')
+    and p_user in (st.from_user, st.to_user);
+
+  return jsonb_build_object(
+    'net',      round(overall, 2),
+    'groups',   v_groups,
+    'friends',  v_friends,
+    'other',    round(overall - ingroups - infriends, 2),
+    'activity', jsonb_build_object('expenses', n_exp, 'settlements', n_set,
+                                   'share', round(share, 2)),
+    'since',    p_since);
+end $$;
+
+-- ============================================================================
 --  13. GRANTS
 --
 --  Postgres grants EXECUTE on a new function to PUBLIC by default, which is
@@ -4177,6 +4400,10 @@ grant execute on function public.admin_errors(int)                         to au
 grant execute on function public.admin_clear_errors()                      to authenticated;
 grant execute on function public.admin_audit_log(int)                      to authenticated;
 grant execute on function public.admin_log(text, text, uuid, jsonb)        to authenticated;
+
+-- Server-only: the digest job calls this with the service key. Not granted
+-- to authenticated — it reads anybody's ledger by id.
+grant execute on function public.digest_snapshot(uuid, timestamptz)        to service_role;
 
 -- Helpers are called from policies, so authenticated needs execute on them.
 grant execute on function sw.is_admin(uuid)               to authenticated;

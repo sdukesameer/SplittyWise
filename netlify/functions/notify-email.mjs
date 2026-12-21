@@ -116,6 +116,16 @@ const LABEL = {
   comment: 'Read the comment',
 };
 
+// How this person wants email: 'off' | 'instant' | 'daily' | 'weekly' |
+// 'monthly'. email_notify is the switch older clients still write; the
+// database keeps the two in step (sw.sync_email_cadence), and this reads the
+// old one only when the new one is missing.
+export function emailCadence(profile) {
+  const c = profile && profile.email_cadence;
+  if (c) return c;
+  return profile && profile.email_notify === true ? 'instant' : 'off';
+}
+
 export default async (request) => {
   if (request.method !== 'POST') {
     return new Response('POST only', { status: 405 });
@@ -171,7 +181,7 @@ export default async (request) => {
 
   const who = await fetch(
     rest + '/profiles?id=eq.' + encodeURIComponent(row.user_id) +
-    '&select=email,full_name,notify_prefs,email_notify',
+    '&select=email,full_name,notify_prefs,email_notify,email_cadence',
     { headers }
   );
   if (!who.ok) return new Response('Lookup failed', { status: 502 });
@@ -180,7 +190,13 @@ export default async (request) => {
   if (!profile || !profile.email) return new Response(null, { status: 204 });
 
   // Opt-in, and the same per-type switches that govern the in-app bell.
-  if (profile.email_notify !== true) return new Response(null, { status: 204 });
+  //
+  // Only people on the 'instant' cadence get a mail per event. 'daily',
+  // 'weekly' and 'monthly' are batched into one digest by digest.mjs, which
+  // picks these rows up later precisely because emailed_at is still null;
+  // 'off' means the bell and the phone only. A row without email_cadence
+  // (a database not yet migrated) falls back to the old email_notify switch.
+  if (emailCadence(profile) !== 'instant') return new Response(null, { status: 204 });
   if ((profile.notify_prefs || {})[row.type] === false) {
     return new Response(null, { status: 204 });
   }
@@ -223,10 +239,10 @@ export default async (request) => {
 
   const appUrl = siteUrl(request);
   const deepLink = appUrl +
-    (row.type === 'recurring_failed' ? '/#/recurring'
-      : row.expense_id ? '/#/expense/' + row.expense_id
-      : row.group_id ? '/#/group/' + row.group_id
-      : '/#/activity');
+    (row.type === 'recurring_failed' ? '/recurring'
+      : row.expense_id ? '/expense/' + row.expense_id
+      : row.group_id ? '/groups/' + row.group_id
+      : '/activity');
 
   // A settle-up reminder or a month's summary is several facts joined by
   // "·" — what you owe, who else is not square, what piled up since. One
@@ -285,9 +301,10 @@ export default async (request) => {
       {
         kicker: KICKER[row.type] || null,
         hero: hero,
-        note: 'You are getting this because email notifications are on in ' +
-              'your SplittyWise account. Turn them off, or pick which ones ' +
-              'you want, under Account → Notifications.',
+        note: 'You are getting this because instant email notifications ' +
+              'are on in your SplittyWise account. Switch to a daily, weekly ' +
+              'or monthly digest, turn them off, or pick which ones you want, ' +
+              'under Settings → Notifications.',
       },
     ),
     text: row.title + (row.body ? '\n\n' + row.body.split(' · ').join('\n') : '') +

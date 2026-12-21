@@ -37,7 +37,7 @@ export default async (request) => {
   const r = await pushToUser(me.id, {
     title: 'Notifications are working 🎉',
     body: 'You will get one here when somebody adds an expense with you in it.',
-    url: '/#/activity',
+    url: '/activity',
     tag: 'test',
   }, vapid, { supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_ROLE_KEY });
 

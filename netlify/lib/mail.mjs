@@ -25,7 +25,12 @@ export function mailConfigured() {
 //     lines  strings, or { text, tone } — the middle of the mail, one fact
 //            per row, because a settle-up reminder read as a paragraph runs
 //            together and a reminder that is not skimmable is not a reminder
-//     opts   { kicker, hero: { label, value, tone }, note }
+//     opts   { kicker, hero: { label, value, tone }, note,
+//              sections: [{ heading, lines }]  more lists under their own
+//                         small heading, after `lines` — a digest's
+//                         balances, then what happened,
+//              noteLink: { href, label }       a link under the note, e.g.
+//                         to the notification settings }
 //
 // Money is coloured the way the app colours it: green when you are up,
 // orange when you are down. Which way round is worked out from the wording,
@@ -138,6 +143,19 @@ export function shell(title, body, action, lines, opts) {
         '</table>'
       : '') +
 
+    (opts.sections || []).filter(function (sec) {
+      return sec && sec.lines && sec.lines.length;
+    }).map(function (sec) {
+      return '<p class="m-faint" style="font-family:' + FONT + ';font-size:11.5px;' +
+          'letter-spacing:.1em;text-transform:uppercase;color:' + FAINT + ';' +
+          'margin:22px 0 0;font-weight:700">' + esc(sec.heading || '') + '</p>' +
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" ' +
+          'width="100%" class="m-rule" style="margin:8px 0 0;' +
+          'border-top:1px solid ' + RULE + ';padding-top:4px">' +
+        sec.lines.map(function (l, i) { return row(l, i === 0); }).join('') +
+        '</table>';
+    }).join('') +
+
     (action
       ? '<table role="presentation" cellpadding="0" cellspacing="0" border="0" ' +
           'style="margin:22px 0 0"><tr><td style="background:' + BRAND + ';' +
@@ -171,7 +189,13 @@ export function shell(title, body, action, lines, opts) {
         (opts.note
           ? '<tr><td class="m-muted" style="padding:16px 6px 0;font-family:' +
             FONT + ';font-size:12.5px;line-height:1.55;color:' + MUTED + '">' +
-            esc(opts.note) + '</td></tr>'
+            esc(opts.note) +
+            (opts.noteLink && opts.noteLink.href
+              ? ' <a href="' + esc(opts.noteLink.href) + '" style="color:' + MUTED +
+                ';text-decoration:underline">' + esc(opts.noteLink.label || opts.noteLink.href) +
+                '</a>'
+              : '') +
+            '</td></tr>'
           : '') +
 
         '<tr><td class="m-faint" style="padding:16px 6px 0;font-family:' + FONT +
