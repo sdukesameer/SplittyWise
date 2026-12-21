@@ -12,6 +12,7 @@ import { today } from '@/lib/today'
 import { closeSettle, openSettle, useUi, type SettleTarget } from '@/lib/ui-store'
 import { friendBalances, friendNet, groupSummary, myGroupPairs, NO_GROUP, simplifyDebts, type Edge } from '@/domain/balances'
 import { money, rupees } from '@/domain/money'
+import { assumeConfirmed } from '@/domain/payments'
 import type { Ledger, Settlement, Uuid } from '@/domain/types'
 import { upiUri } from '@/domain/upi'
 import { AmountInput, parseAmount } from '@/components/AmountInput'
@@ -90,7 +91,8 @@ function PaymentSheet({ target }: { target: Payment }) {
     }
     const { error } = await supabase.from('settlements').insert(row)
     if (error && isOfflineError(error)) {
-      const entry = await queue('settlement', row, { ...row, id: '', created_at: new Date().toISOString() })
+      const now = new Date().toISOString()
+      const entry = await queue('settlement', row, { ...row, id: '', created_at: now, confirmed_at: iPay ? null : now })
       const held = entry.optimistic as Settlement
       qc.setQueryData<Ledger>(ledgerKey(me), (old) => old && { ...old, settlements: [held, ...old.settlements] })
       toast('Saved on this phone. It will sync when you reconnect')
@@ -106,6 +108,7 @@ function PaymentSheet({ target }: { target: Payment }) {
     await refresh()
     const now = qc.getQueryData<Ledger>(ledgerKey(me)) ?? L
     closeSettle()
+    if (iPay) return toast(`Recorded. It counts once ${first} confirms it`)
     if (group && groupBefore !== 0 && groupSummary(now, groupId).myNet === 0) celebrate(`All settled up in ${group.name}`)
     else if (friendBefore !== 0 && friendNet(friendBalances(now), friendId) === 0) celebrate(`All square with ${first}`)
     else toast('Payment recorded')
@@ -134,6 +137,7 @@ function PaymentSheet({ target }: { target: Payment }) {
             { value: 'in', label: `${first} paid you` },
           ]}
         />
+        {iPay && <p className="text-xs text-ink-3">{first} is asked to confirm it. The balance changes when they do.</p>}
         <AmountInput text={text} onText={setText} onEnter={save} autoFocus label="Amount" />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Date">
@@ -155,12 +159,13 @@ function PaymentSheet({ target }: { target: Payment }) {
 /* ---------------------------- with one friend ---------------------------- */
 
 function FriendSettle({ friendId }: { friendId: Uuid }) {
-  const { me, L, nets, person, firstName, refresh } = useAppData()
+  const { me, L, person, firstName, refresh } = useAppData()
   const [busy, setBusy] = useState(false)
   // Fixed when the sheet opens, so a background refresh cannot swap one kind
   // of sheet for another under somebody's finger.
   const [parts] = useState(() => {
-    const byGroup = nets[friendId]?.byGroup ?? {}
+    // As if anything already waiting were confirmed, or it would be paid twice.
+    const byGroup = friendBalances(assumeConfirmed(L))[friendId]?.byGroup ?? {}
     return Object.keys(byGroup)
       .filter((k) => byGroup[k] !== 0)
       .map((k) => ({
@@ -218,7 +223,8 @@ function FriendSettle({ friendId }: { friendId: Uuid }) {
     }
     await refresh()
     closeSettle()
-    celebrate(`All square with ${firstName(friendId)}`)
+    if (parts.some((x) => x.amount < 0)) toast(`Recorded. It counts once ${firstName(friendId)} confirms it`)
+    else celebrate(`All square with ${firstName(friendId)}`)
   }
 
   return (
@@ -268,7 +274,9 @@ function FriendSettle({ friendId }: { friendId: Uuid }) {
 /* ------------------------------ a whole group ---------------------------- */
 
 function GroupPlan({ groupId }: { groupId: Uuid | null }) {
-  const { me, L, person } = useAppData()
+  const { me, L: ledger, person } = useAppData()
+  // Payments already waiting are not asked for a second time.
+  const L = assumeConfirmed(ledger)
   const group = groupId ? L.groups[groupId] : null
   const name = group?.name ?? 'Non-group expenses'
   const simplify = group?.simplify_debts !== false

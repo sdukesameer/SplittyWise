@@ -88,6 +88,8 @@ export interface Expense {
   deleted_at?: string | null
   expense_splits: ShareRow[]
   expense_payers?: ShareRow[]
+  /** Server version, compared by applySync. */
+  v?: number
   /** Queued on this device while offline, not yet on the server. */
   pending?: boolean
 }
@@ -102,7 +104,11 @@ export interface Settlement {
   settled_on: IsoDate
   created_by: Uuid
   created_at: string
+  /** When the receiver agreed they got it; null while waiting. Missing on copies saved before this existed. */
+  confirmed_at?: string | null
   deleted_at?: string | null
+  /** Server version, compared by applySync. */
+  v?: number
   pending?: boolean
 }
 
@@ -183,4 +189,6 @@ export interface Ledger {
   categories: UserCategory[]
   nicknames: Record<Uuid, string>
   presets: SplitPreset[]
+  /** Server time of the last sync, the starting point of the next one. */
+  syncedAt?: string
 }

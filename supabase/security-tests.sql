@@ -29,6 +29,7 @@ declare
   victim   uuid;
   attacker uuid;
   probe    uuid;
+  waiting  uuid;     -- a payment by the attacker that the victim has not confirmed
   outside  uuid;     -- a group the attacker is not in
   is_adm   boolean;
   linked   boolean;  -- attacker and victim already share a friend, group or bill
@@ -59,6 +60,11 @@ begin
   -- passing merely because the table happens to be empty.
   insert into public.admin_audit (actor_id, actor_email, action)
   values (victim, 'probe@example.com', 'probe') returning id into probe;
+
+  if attacker <> victim then
+    insert into public.settlements (from_user, to_user, amount, created_by)
+    values (attacker, victim, 1, attacker) returning id into waiting;
+  end if;
 
   -- And a digest claim, so "cannot read notification_log" is not passing
   -- merely because no digest has gone out yet.
@@ -346,6 +352,41 @@ begin
       out := out || 'PASS - a payment needs somebody you split with (' || SQLSTATE || ')' || E'\n';
     end;
   end if;
+
+  begin
+    update public.settlements set confirmed_at = now();
+    get diagnostics n = row_count;
+    out := out || format('%s - a payment cannot be confirmed by writing the table (%s rows)',
+      case when n = 0 then 'PASS' else 'FAIL' end, n) || E'\n';
+  exception when others then
+    out := out || 'PASS - a payment cannot be confirmed by writing the table (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  begin
+    delete from public.settlements;
+    get diagnostics n = row_count;
+    out := out || format('%s - a payment cannot be deleted in silence (%s rows)',
+      case when n = 0 then 'PASS' else 'FAIL' end, n) || E'\n';
+  exception when others then
+    out := out || 'PASS - a payment cannot be deleted in silence (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  if waiting is not null then
+    begin
+      perform public.respond_settlements(array[waiting], true);
+      out := out || 'FAIL - you can confirm your own payment for the receiver' || E'\n';
+    exception when others then
+      out := out || 'PASS - only the receiver can confirm a payment (' || SQLSTATE || ')' || E'\n';
+    end;
+  end if;
+
+  begin
+    select count(*) into n
+      from jsonb_array_elements(public.sync_ledger(null) -> 'expenses') x
+     where not sw.can_see_expense((x ->> 'id')::uuid, attacker);
+    out := out || format('%s - sync_ledger() sends only expenses you can see (%s extra)',
+      case when n = 0 then 'PASS' else 'FAIL' end, n) || E'\n';
+  end;
 
   -- Listing the picture buckets used to name every user (avatars live under
   -- uid/) and every group with a cover (covers are uid/<group id>-…).

@@ -5,7 +5,7 @@ import { money, rupees } from '@/domain/money'
 import type { Uuid } from '@/domain/types'
 
 /** The schema decides whether it really is the most recent payment. */
-export async function undoSettlement(id: Uuid, paise: number, refresh: () => Promise<unknown>) {
+export async function undoSettlement(ids: Uuid[], paise: number, refresh: () => Promise<unknown>) {
   const ok = await confirmDialog({
     title: 'Undo this payment?',
     message:
@@ -15,10 +15,44 @@ export async function undoSettlement(id: Uuid, paise: number, refresh: () => Pro
     confirmLabel: 'Undo the payment',
   })
   if (!ok) return
-  const { error } = await supabase.rpc('undo_settlement', { p_settlement: id })
-  if (error) return toast(error.message.replace(/^.*?:\s*/, ''), 'error')
+  if (await undoAll(ids, refresh)) toast('Payment undone')
+}
+
+async function undoAll(ids: Uuid[], refresh: () => Promise<unknown>) {
+  let failed: string | null = null
+  for (const id of ids) {
+    const { error } = await supabase.rpc('undo_settlement', { p_settlement: id })
+    if (error) {
+      failed = error.message
+      break
+    }
+  }
+  // Even after a failure: the ones before it did go through.
   await refresh()
-  toast('Payment undone')
+  if (failed) toast(failed.replace(/^.*?:\s*/, ''), 'error')
+  return !failed
+}
+
+/** Take back a payment the other person has not confirmed. It never counted. */
+export async function cancelPayment(ids: Uuid[], refresh: () => Promise<unknown>) {
+  if (await undoAll(ids, refresh)) toast('Payment taken back')
+}
+
+/** Say whether money you are told was paid to you arrived. */
+export async function respondToPayment(ids: Uuid[], accept: boolean, refresh: () => Promise<unknown>, payer = '') {
+  if (!accept) {
+    const sure = await confirmDialog({
+      title: 'You did not get this?',
+      message: `The payment is removed and the balance stays as it is. ${payer} is told.`,
+      confirmLabel: 'I did not get it',
+      danger: true,
+    })
+    if (!sure) return
+  }
+  const { error } = await supabase.rpc('respond_settlements', { p_ids: ids, p_accept: accept })
+  await refresh()
+  if (error) return toast(error.message.replace(/^.*?:\s*/, ''), 'error')
+  toast(accept ? 'Payment confirmed' : 'Payment removed', accept ? 'success' : undefined)
 }
 
 const WHY: Record<string, string> = {

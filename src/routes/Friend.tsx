@@ -10,7 +10,10 @@ import { openAdd, openSettle } from '@/lib/ui-store'
 import { sharedGroups } from '@/domain/balances'
 import { pairLedger, settledCutoff, undoableSettlement, type PairItem } from '@/domain/history'
 import { money } from '@/domain/money'
+import { paidTo, type PaidTotal } from '@/domain/payments'
 import { nudge, undoSettlement } from '@/features/settle/actions'
+import { GroupParts } from '@/features/settle/GroupParts'
+import { WaitingPayments } from '@/features/settle/WaitingPayments'
 import { Avatar } from '@/components/Avatar'
 import { BackBar } from '@/components/BackBar'
 import { ByMonth, LedgerRow, SettledFold } from '@/components/rows'
@@ -35,6 +38,8 @@ function FriendPage({ id }: { id: string }) {
   const items = useMemo(() => pairLedger(L, id), [L, id])
   const groups = useMemo(() => sharedGroups(L, id), [L, id])
   const undoable = useMemo(() => undoableSettlement(L, { friendId: id }), [L, id])
+  const theyPaid = useMemo(() => paidTo(L, id, me), [L, id, me])
+  const iPaid = useMemo(() => paidTo(L, me, id), [L, id, me])
 
   if (!L.people[id] || id === me)
     return (
@@ -125,6 +130,18 @@ function FriendPage({ id }: { id: string }) {
         </div>
       </section>
 
+      <WaitingPayments friendId={id} />
+
+      {(theyPaid.count > 0 || iPaid.count > 0) && (
+        <section>
+          <SectionTitle>Paid so far</SectionTitle>
+          <div className="card divide-y divide-line overflow-hidden">
+            <PaidRow title={`${first} paid you`} paid={theyPaid} />
+            <PaidRow title={`You paid ${first}`} paid={iPaid} />
+          </div>
+        </section>
+      )}
+
       {groups.length > 0 && (
         <section>
           <SectionTitle>Groups you share</SectionTitle>
@@ -151,7 +168,7 @@ function FriendPage({ id }: { id: string }) {
           </div>
         ) : (
           <>
-            <ByMonth rows={visible} date={(it) => it.date} render={(it) => <PairRow it={it} name={p.full_name} canUndo={undoable?.id === it.id} />} />
+            <ByMonth rows={visible} date={(it) => it.date} render={(it) => <PairRow it={it} name={p.full_name} canUndo={it.kind === 'settlement' && it.parts.some((x) => x.id === undoable?.id)} />} />
             <SettledFold hidden={hidden} open={unfolded} onToggle={() => setUnfolded(!unfolded)} />
           </>
         )}
@@ -162,8 +179,23 @@ function FriendPage({ id }: { id: string }) {
   )
 }
 
+/** One direction's total, and what of it went to each group. */
+function PaidRow({ title, paid }: { title: string; paid: PaidTotal }) {
+  if (!paid.count) return null
+  return (
+    <div className="px-4 py-3">
+      <div className="flex justify-between gap-3 font-medium">
+        <span className="min-w-0 truncate">{title}</span>
+        <Money paise={paid.total} className="shrink-0 font-semibold" />
+      </div>
+      <GroupParts className="mt-1.5" parts={paid.byGroup} />
+    </div>
+  )
+}
+
 function PairRow({ it, name, canUndo }: { it: PairItem; name: string; canUndo: boolean }) {
   const { L, me, refresh } = useAppData()
+  const groupName = (gid: string | null) => (gid ? (L.groups[gid]?.name ?? 'A group you left') : 'Not in a group')
   const settled = it.clearsBalance && <p className="bg-good/10 px-4 py-1.5 text-center text-xs font-medium text-good">You fully settled up here</p>
 
   if (it.kind === 'settlement')
@@ -173,19 +205,20 @@ function PairRow({ it, name, canUndo }: { it: PairItem; name: string; canUndo: b
           date={it.date}
           emoji={it.emoji}
           title={it.delta > 0 ? `You paid ${name}` : `${name} paid you`}
-          sub={it.note || 'Settled up'}
+          sub={it.parts.length > 1 ? `${it.parts.length} groups` : [groupName(it.parts[0].groupId), it.note].filter(Boolean).join(' · ')}
           tone="flat"
           label="payment"
           value={<Money paise={it.delta} />}
           pending={it.id.startsWith('local-')}
           action={
             canUndo && (
-              <button type="button" className="chip" onClick={() => undoSettlement(it.id, Math.abs(it.delta), refresh)}>
+              <button type="button" className="chip" onClick={() => undoSettlement(it.parts.map((x) => x.id), Math.abs(it.delta), refresh)}>
                 Undo
               </button>
             )
           }
         />
+        {it.parts.length > 1 && <GroupParts className="px-4 pb-3 pl-28" parts={it.parts} />}
         {settled}
       </>
     )

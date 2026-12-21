@@ -53,7 +53,7 @@ function seed(): Record<string, Row[]> {
     expense(95, 'Beach shack', '🏖️', 'Food', 3000, KABIR, [ME, KABIR], GOA),
     expense(9, 'Added by mistake', '🧾', 'General', 100, ME, [ME, RAVI], null, { deleted_at: at(8) }),
   ]
-  const settlement = (back: number, from_user: string, amount: number, group_id: string | null, to_user = ME) => ({ id: id(n++), group_id, from_user, to_user, amount: amount.toFixed(2), note: null, settled_on: day(back), created_by: from_user, created_at: at(back), deleted_at: null })
+  const settlement = (back: number, from_user: string, amount: number, group_id: string | null, to_user = ME) => ({ id: id(n++), group_id, from_user, to_user, amount: amount.toFixed(2), note: null, settled_on: day(back), created_by: from_user, created_at: at(back), confirmed_at: at(back), deleted_at: null })
   const group = (gid: string, name: string, emoji: string, group_type: string, over: Row = {}) => ({ id: gid, name, emoji, group_type, simplify_debts: true, cover_path: null, whiteboard: null, settle_up_day: null, rounding: 'paise', created_by: ME, created_at: at(180), ...over })
   const note = (back: number, type: string, title: string, body: string | null, actor_id: string, over: Row = {}) => ({ id: id(n++), user_id: ME, actor_id, type, title, body, group_id: null, expense_id: null, is_read: back > 1, created_at: at(back), ...over })
   return {
@@ -133,7 +133,8 @@ function query(table: string) {
     const rows = state[table]
     if (!rows) return fail(`relation "public.${table}" does not exist`)
     if (mode === 'insert' || mode === 'upsert') {
-      const made = [payload].flat().map((r: Row) => ({ id: id(next++), created_at: new Date().toISOString(), deleted_at: null, last_error: null, active: true, runs: 0, ...r }))
+      const now = new Date().toISOString()
+      const made = [payload].flat().map((r: Row) => ({ id: id(next++), created_at: now, ...(table === 'settlements' && { confirmed_at: r.created_by === r.to_user ? now : null }), deleted_at: null, last_error: null, active: true, runs: 0, ...r }))
       rows.unshift(...made)
       return finish(made)
     }
@@ -201,7 +202,42 @@ function query(table: string) {
 
 const sum = (rows: Row[]) => rows.reduce((t, r) => t + Math.round(Number(r.amount) * 100), 0)
 
+/* Row versions for sync_ledger: a row gets a new one when its contents differ
+   from the last look, so nothing that writes has to remember to. */
+const seen = new Map<string, { json: string; v: number }>()
+const version = (r: Row) => {
+  const json = JSON.stringify(r)
+  const was = seen.get(r.id)
+  if (was?.json === json) return was.v
+  const v = was ? Math.max(Date.now(), was.v + 1) : Date.parse(r.created_at)
+  seen.set(r.id, { json, v })
+  return v
+}
+/** What each sync asked for and got, for the suite to look at. */
+const syncs: { since: string | null; rows: number }[] = []
+;(globalThis as any).__syncs = syncs
+
 const FUNCTIONS: Record<string, (a: Row) => any> = {
+  sync_ledger: (a) => {
+    const part = (rows: Row[]) => {
+      const all = rows.map((r) => ({ ...r, v: version(r) }))
+      const live = all.filter((r: Row) => !r.deleted_at)
+      return {
+        rows: a.p_since ? all.filter((r) => r.v >= Date.parse(a.p_since) - 1000) : live,
+        check: [live.length, live.reduce((t, r: Row) => t + parseInt(r.id.slice(0, 8), 16) + (r.v % 1_000_000_000), 0)],
+      }
+    }
+    const e = part(state.expenses)
+    const s = part(state.settlements)
+    syncs.push({ since: a.p_since, rows: e.rows.length + s.rows.length })
+    return { at: new Date().toISOString(), full: !a.p_since, expenses: e.rows, settlements: s.rows, check: { expenses: e.check, settlements: s.check } }
+  },
+  respond_settlements: (a) => {
+    const rows = state.settlements.filter((s) => a.p_ids.includes(s.id) && s.to_user === ME && !s.confirmed_at && !s.deleted_at)
+    if (!rows.length) throw new Error('That payment is not waiting for you to confirm.')
+    rows.forEach((s) => Object.assign(s, { [a.p_accept ? 'confirmed_at' : 'deleted_at']: new Date().toISOString() }))
+    return { ok: true, answered: rows.length }
+  },
   create_expense: (a) => {
     if (sum(a.p_splits) !== Math.round(Number(a.p_amount) * 100)) throw new Error('Splits must add up to the total')
     const row = {

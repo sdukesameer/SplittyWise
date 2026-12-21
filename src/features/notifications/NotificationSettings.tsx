@@ -44,6 +44,8 @@ const KINDS: { title: string; rows: [key: string, label: string][] }[] = [
     title: 'Settling up',
     rows: [
       ['settlement', 'Payments recorded'],
+      ['settlement_confirmed', 'Your payment is confirmed'],
+      ['settlement_declined', 'Your payment did not arrive'],
       ['settlement_undone', 'Payments undone'],
       ['nudge', 'Reminders from friends'],
       ['settle_reminder', 'A group’s settle-up day'],

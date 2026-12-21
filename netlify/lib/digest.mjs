@@ -226,7 +226,7 @@ const MONEY_IN_TITLE = /₹([\d,]+(?:\.\d{1,2})?)/g;
 
 function amountOf(n) {
   if (n.amount != null && Number.isFinite(Number(n.amount))) return Number(n.amount);
-  if (n.type === 'settlement' || n.type === 'settlement_undone') {
+  if (String(n.type).startsWith('settlement')) {
     const all = String(n.title || '').match(MONEY_IN_TITLE);
     if (all) return Number(all[all.length - 1].replace(/[₹,]/g, ''));
   }
@@ -245,6 +245,8 @@ const VERB = {
   expense_deleted: (n) => 'deleted ' + plural(n, 'an expense', 'expenses'),
   comment: (n) => 'left ' + plural(n, 'a comment', 'comments'),
   settlement: (n) => 'recorded ' + plural(n, 'a payment', 'payments'),
+  settlement_confirmed: (n) => 'confirmed ' + plural(n, 'a payment', 'payments'),
+  settlement_declined: (n) => 'did not receive ' + plural(n, 'a payment', 'payments'),
   settlement_undone: (n) => 'undid ' + plural(n, 'a payment', 'payments'),
   nudge: (n) => (n === 1 ? 'nudged you' : 'nudged you ' + n + ' times'),
   friend_added: () => 'added you as a friend',

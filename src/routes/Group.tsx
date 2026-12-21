@@ -11,11 +11,13 @@ import { ordinalDay } from '@/domain/recurring'
 import type { Expense, Uuid } from '@/domain/types'
 import { AddMembersSheet, SettleDaySheet, WhiteboardSheet } from '@/features/groups/GroupForms'
 import { InviteSheet } from '@/features/invite/InviteSheet'
+import { groupPaybacks } from '@/domain/payments'
 import { nudge, undoSettlement } from '@/features/settle/actions'
+import { WaitingPayments } from '@/features/settle/WaitingPayments'
 import { Avatar } from '@/components/Avatar'
 import { BackBar } from '@/components/BackBar'
 import { ByMonth, ExpenseRow, LedgerRow, SettledFold } from '@/components/rows'
-import { Balance, Button, Empty, Money, Notice, Progress, Segmented, Sheet } from '@/components/ui'
+import { Balance, Button, Empty, Money, Notice, Progress, Segmented, Sheet, SectionTitle } from '@/components/ui'
 
 type Pane = 'expenses' | 'balances' | 'totals'
 type Item = { kind: 'expense'; id: Uuid; e: Expense; date: string; sortKey: string; delta: number } | GroupSettlementItem
@@ -135,6 +137,8 @@ function GroupPage({ routeId }: { routeId: string }) {
         ]}
       />
 
+      <WaitingPayments groupId={gid} />
+
       {pane === 'expenses' && <ExpensesPane gid={gid} />}
       {pane === 'balances' && <BalancesPane gid={gid} summary={summary} me={me} />}
       {pane === 'totals' && <TotalsPane summary={summary} memberIds={memberIds} />}
@@ -186,7 +190,7 @@ function ExpensesPane({ gid }: { gid: Uuid | null }) {
         pending={it.id.startsWith('local-')}
         action={
           undoable?.id === it.id && (
-            <button type="button" className="chip" onClick={() => undoSettlement(it.id, it.amount, refresh)}>
+            <button type="button" className="chip" onClick={() => undoSettlement([it.id], it.amount, refresh)}>
               Undo
             </button>
           )
@@ -203,7 +207,8 @@ function ExpensesPane({ gid }: { gid: Uuid | null }) {
 }
 
 function BalancesPane({ gid, summary, me }: { gid: Uuid | null; summary: GroupSummary; me: Uuid }) {
-  const { person } = useAppData()
+  const { L, person } = useAppData()
+  const paybacks = useMemo(() => groupPaybacks(L, gid), [L, gid])
   const [picked, setPicked] = useState<Uuid | null>(null)
   const ids = Object.keys(summary.nets).sort((a, b) => summary.nets[b] - summary.nets[a])
   return (
@@ -233,6 +238,25 @@ function BalancesPane({ gid, summary, me }: { gid: Uuid | null; summary: GroupSu
           )
         })}
       </div>
+      {paybacks.length > 0 && (
+        <section className="mt-6">
+          <SectionTitle>Paid back here so far</SectionTitle>
+          <div className="card divide-y divide-line overflow-hidden">
+            {paybacks.map((p) => (
+              <div key={`${p.from}|${p.to}`} className="flex items-center gap-3 px-4 py-3">
+                <Avatar id={p.from} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">
+                    {person(p.from).full_name} paid {p.to === me ? 'you' : person(p.to).full_name}
+                  </span>
+                  {p.count > 1 && <span className="block text-xs text-ink-3">{p.count} payments</span>}
+                </span>
+                <Money paise={p.paise} className="font-semibold" />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {picked && <MemberSheet gid={gid} id={picked} onClose={() => setPicked(null)} />}
     </>
   )

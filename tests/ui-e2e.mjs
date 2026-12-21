@@ -417,6 +417,68 @@ step('settle up, undo, remind', async () => {
   await ctx.close()
 })
 
+step('payments wait for a yes, and say which group', async () => {
+  const { page, ctx } = await newPage()
+  await signIn(page)
+  const ravi = '00000000-0000-4000-8000-000000000002'
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+
+  // Ravi settles two groups at once.
+  await page.evaluate((from_user) => {
+    const m = globalThis.__mock
+    const both = { from_user, to_user: '00000000-0000-4000-8000-000000000001', note: 'Settled up', settled_on: new Date().toISOString().slice(0, 10), created_by: from_user, created_at: new Date().toISOString(), confirmed_at: null, deleted_at: null }
+    m.settlements.unshift(
+      { id: '00000000-0000-4000-8000-000000009001', group_id: '00000000-0000-4000-8000-000000000101', amount: '300.00', ...both },
+      { id: '00000000-0000-4000-8000-000000009002', group_id: null, amount: '200.00', ...both },
+    )
+  }, ravi)
+  await look()
+  await sees(page, /Ravi Kumar says they paid you/)
+  check('a payment waiting for you shows on the home screen', true)
+  const last = await page.evaluate(() => globalThis.__syncs.at(-1))
+  check('and only what changed was fetched', !!last.since && last.rows === 2, JSON.stringify(last))
+  await go(page, '/friends/' + ravi)
+  await sees(page, /Flat 4B[\s\S]*300[\s\S]*Not in a group[\s\S]*200/)
+  const owed = () => page.evaluate(() => document.querySelector('main section p.text-lg').textContent)
+  const before = await owed()
+  await clickText(page, 'main button', /^i got it$/)
+  await sees(page, /Paid so far/)
+  await page.waitForFunction((was) => document.querySelector('main section p.text-lg').textContent !== was, { timeout: 4000 }, before)
+  check('confirming it moves the balance', true, before)
+  await sees(page, /Ravi paid you[\s\S]*20,500[\s\S]*Flat 4B · 2 payments[\s\S]*20,300/)
+  check('the total paid is broken down by group', true)
+  await go(page, '/groups/00000000-0000-4000-8000-000000000101')
+  await clickText(page, 'main button', /^balances$/)
+  await sees(page, /Paid back here so far[\s\S]*Ravi Kumar paid you[\s\S]*20,300/)
+  check('and the group shows only its own part', true)
+
+  // I pay Kabir: nothing moves until they say so.
+  const kabir = '/friends/00000000-0000-4000-8000-000000000004'
+  await go(page, kabir)
+  const owe = await owed()
+  await clickText(page, 'main button', /^settle up$/)
+  await tap(page, /^record payment/)
+  await sees(page, /Waiting to be confirmed/)
+  check('a payment I made does not count yet', (await owed()) === owe, owe)
+  await clickText(page, 'main button', /^settle up$/)
+  await sees(page, /Nothing outstanding/)
+  check('and is not asked for twice', true)
+  await page.keyboard.press('Escape')
+  await noSheet(page)
+  await clickText(page, 'main button', /^take it back$/)
+  await page.waitForFunction(() => !/Waiting to be confirmed/.test(document.body.innerText), { timeout: 4000 })
+  check('it can be taken back while it waits', (await owed()) === owe)
+
+  // A row that vanishes without a trace must not leave a wrong balance.
+  await page.evaluate(() => globalThis.__mock.expenses.splice(0, 1))
+  await sleep(4100)
+  await look()
+  await page.waitForFunction(() => globalThis.__syncs.at(-1).since === null, { timeout: 4000 })
+  check('a copy that does not add up is loaded again in full', true)
+  clean(page, 'payments')
+  await ctx.close()
+})
+
 step('groups, categories, trash, repeats', async () => {
   const { page, ctx } = await newPage()
   await signIn(page)

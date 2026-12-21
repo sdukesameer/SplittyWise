@@ -224,6 +224,10 @@ create table if not exists public.settlements (
   settled_on  date not null default current_date,
   created_by  uuid not null references public.profiles(id),
   created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  -- When the person who received the money agreed that they did. Null means
+  -- still waiting, and a waiting payment moves nobody's balance.
+  confirmed_at timestamptz,
   deleted_at  timestamptz,
   constraint settlement_distinct check (from_user <> to_user)
 );
@@ -273,6 +277,13 @@ end $$;
 -- Deleting is now recoverable for thirty days rather than immediate.
 alter table public.expenses    add column if not exists deleted_at timestamptz;
 alter table public.settlements add column if not exists deleted_at timestamptz;
+
+-- Payments recorded before confirmation existed already count, so they arrive
+-- confirmed: the default fills them in the one time the column is added, and
+-- is then dropped so that a new payment starts out waiting.
+alter table public.settlements add column if not exists confirmed_at timestamptz default now();
+alter table public.settlements alter column confirmed_at drop default;
+alter table public.settlements add column if not exists updated_at timestamptz not null default now();
 
 -- Receipt images are no longer stored: a scan happens on the device and the
 -- picture is discarded, so nothing accumulates. The column and its bucket
@@ -872,10 +883,10 @@ create policy settlements_insert on public.settlements
     end
   );
 
+-- No client DELETE or UPDATE. undo_settlement() and respond_settlements() are
+-- the only ways to change a payment, because both tell the other person. A
+-- straight DELETE moved somebody's balance in silence.
 drop policy if exists settlements_delete on public.settlements;
-create policy settlements_delete on public.settlements
-  for delete to authenticated
-  using (created_by = (select auth.uid()) or (select auth.uid()) in (from_user, to_user));
 
 -- ---- notifications ---------------------------------------------------------
 -- Read/flag your own only. Rows for OTHER people are written exclusively by
@@ -1938,41 +1949,57 @@ end $$;
 --  9. SETTLEMENTS
 -- ============================================================================
 
+--
+-- Once per statement, not per row. Settling everything with somebody writes
+-- one payment per group in a single insert, and that is one event: one
+-- notification with the total, and what went to each group in the body.
 create or replace function public.notify_settlement()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
-  actor       uuid := new.created_by;
+  r           record;
   other       uuid;
   actor_name  text;
-  gname       text;
+  other_name  text;
+  facts       text;
 begin
-  other := case when actor = new.from_user then new.to_user else new.from_user end;
-  select full_name into actor_name from public.profiles where id = actor;
-  if new.group_id is not null then
-    select name into gname from public.groups where id = new.group_id;
-  end if;
+  for r in
+    select f.created_by as actor, f.from_user, f.to_user,
+           sum(f.amount) as total, count(*) as n,
+           min(nullif(f.note, '')) as note,
+           min(g.name) as gname,
+           min(f.group_id::text)::uuid as gid,
+           bool_and(f.confirmed_at is not null) as confirmed,
+           string_agg(coalesce(g.name, 'Not in a group') || ' ' || sw.money(f.amount),
+                      ' · ' order by f.amount desc) as parts
+    from fresh f left join public.groups g on g.id = f.group_id
+    group by f.created_by, f.from_user, f.to_user
+  loop
+    other := case when r.actor = r.from_user then r.to_user else r.from_user end;
+    select full_name into actor_name from public.profiles where id = r.actor;
+    select full_name into other_name from public.profiles where id = other;
+    facts := case when r.n > 1 then r.parts else concat_ws(' · ', r.note, r.gname) end;
 
-  insert into public.notifications (user_id, actor_id, type, title, body, group_id)
-  values (
-    other, actor, 'settlement',
-    actor_name || case when actor = new.from_user
-                       then ' paid you ₹' else ' recorded your payment of ₹' end
-      || to_char(new.amount, 'FM999999990.00'),
-    coalesce(new.note, '') || coalesce(' · ' || gname, ''),
-    new.group_id
-  );
-
-  insert into public.notifications
-    (user_id, actor_id, type, title, body, group_id, is_read)
-  values (
-    actor, actor, 'settlement',
-    case when actor = new.from_user
-         then 'You paid ' else 'You recorded a payment from ' end
-      || coalesce((select full_name from public.profiles where id = other), 'someone')
-      || ' ₹' || to_char(new.amount, 'FM999999990.00'),
-    coalesce(new.note, '') || coalesce(' · ' || gname, ''),
-    new.group_id, true
-  );
+    insert into public.notifications
+      (user_id, actor_id, type, title, body, group_id, is_read)
+    values (
+      other, r.actor, 'settlement',
+      actor_name || case when r.actor = r.from_user
+                         then ' paid you ₹' else ' recorded your payment of ₹' end
+        || to_char(r.total, 'FM999999990.00'),
+      concat_ws(' · ', case when not r.confirmed then 'Confirm that you got it' end,
+                nullif(facts, '')),
+      case when r.n = 1 then r.gid end, false
+    ), (
+      r.actor, r.actor, 'settlement',
+      case when r.actor = r.from_user
+           then 'You paid ' else 'You recorded a payment from ' end
+        || coalesce(other_name, 'someone')
+        || ' ₹' || to_char(r.total, 'FM999999990.00'),
+      concat_ws(' · ', case when not r.confirmed then 'Waiting for them to confirm' end,
+                nullif(facts, '')),
+      case when r.n = 1 then r.gid end, true
+    );
+  end loop;
   return null;
 end $$;
 
@@ -2124,7 +2151,83 @@ create trigger on_comment_created
 drop trigger if exists on_settlement_created on public.settlements;
 create trigger on_settlement_created
   after insert on public.settlements
-  for each row execute function public.notify_settlement();
+  referencing new table as fresh
+  for each statement execute function public.notify_settlement();
+
+-- Whether a payment counts yet is decided here, never by the client: the
+-- person who received the money recording it is their confirmation, and
+-- anybody else's word for it has to wait for theirs.
+create or replace function sw.settlement_starts_waiting()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.confirmed_at := case when new.created_by = new.to_user then now() end;
+  new.deleted_at := null;
+  new.created_at := now();
+  new.updated_at := clock_timestamp();
+  return new;
+end $$;
+
+drop trigger if exists on_settlement_starting on public.settlements;
+create trigger on_settlement_starting
+  before insert on public.settlements
+  for each row execute function sw.settlement_starts_waiting();
+
+-- ---------------------------------------------------------------------------
+--  updated_at, which sync_ledger() leans on
+--
+--  A phone asks for what changed since it last looked, so every change has to
+--  move this, including one that only rewrites the splits or the payers.
+--  Triggers rather than a line in each function: the one that forgot would
+--  leave a stale balance on somebody's screen.
+-- ---------------------------------------------------------------------------
+create or replace function sw.touch_row()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := clock_timestamp();
+  return new;
+end $$;
+
+drop trigger if exists on_expense_touched on public.expenses;
+create trigger on_expense_touched
+  before update on public.expenses
+  for each row execute function sw.touch_row();
+drop trigger if exists on_settlement_touched on public.settlements;
+create trigger on_settlement_touched
+  before update on public.settlements
+  for each row execute function sw.touch_row();
+
+create or replace function sw.touch_parent_expense()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.expenses set updated_at = clock_timestamp()
+   where id in (select expense_id from changed);
+  return null;
+end $$;
+
+drop trigger if exists on_splits_added on public.expense_splits;
+create trigger on_splits_added after insert on public.expense_splits
+  referencing new table as changed
+  for each statement execute function sw.touch_parent_expense();
+drop trigger if exists on_splits_changed on public.expense_splits;
+create trigger on_splits_changed after update on public.expense_splits
+  referencing new table as changed
+  for each statement execute function sw.touch_parent_expense();
+drop trigger if exists on_splits_removed on public.expense_splits;
+create trigger on_splits_removed after delete on public.expense_splits
+  referencing old table as changed
+  for each statement execute function sw.touch_parent_expense();
+drop trigger if exists on_payers_added on public.expense_payers;
+create trigger on_payers_added after insert on public.expense_payers
+  referencing new table as changed
+  for each statement execute function sw.touch_parent_expense();
+drop trigger if exists on_payers_changed on public.expense_payers;
+create trigger on_payers_changed after update on public.expense_payers
+  referencing new table as changed
+  for each statement execute function sw.touch_parent_expense();
+drop trigger if exists on_payers_removed on public.expense_payers;
+create trigger on_payers_removed after delete on public.expense_payers
+  referencing old table as changed
+  for each statement execute function sw.touch_parent_expense();
 
 -- Nudge someone who owes you. Rate limited to once every twelve hours per
 -- person, because a reminder button with no limit is a way to harass people.
@@ -2254,7 +2357,7 @@ returns numeric language sql stable security definer set search_path = '' as $$
       -- plus what they have since handed over
     + coalesce((select sum(s.amount) from public.settlements s
                 where s.group_id = gid and s.deleted_at is null
-                  and s.from_user = uid), 0)
+                  and s.confirmed_at is not null and s.from_user = uid), 0)
       -- minus their own share of those expenses
     - coalesce((select sum(es.amount) from public.expense_splits es
                 join public.expenses e on e.id = es.expense_id
@@ -2263,7 +2366,7 @@ returns numeric language sql stable security definer set search_path = '' as $$
       -- minus what they have been paid
     - coalesce((select sum(s.amount) from public.settlements s
                 where s.group_id = gid and s.deleted_at is null
-                  and s.to_user = uid), 0);
+                  and s.confirmed_at is not null and s.to_user = uid), 0);
 $$;
 
 -- ₹1,240 rather than ₹1240.00, and ₹450 rather than ₹450.00 — paise only
@@ -2311,7 +2414,7 @@ begin
     and e.expense_date > coalesce((
       select max(s.settled_on) from public.settlements s
       where s.group_id = gid and s.deleted_at is null
-        and uid in (s.from_user, s.to_user)), '-infinity'::date);
+        and s.confirmed_at is not null and uid in (s.from_user, s.to_user)), '-infinity'::date);
 
   return jsonb_build_object(
     'net', round(mine, 2),
@@ -2537,12 +2640,14 @@ returns numeric language sql stable security definer set search_path = '' as $$
         where e.deleted_at is null
       ), 0)
     + coalesce((select sum(s.amount) from public.settlements s
-                where s.deleted_at is null and s.from_user = uid), 0)
+                where s.deleted_at is null and s.confirmed_at is not null
+                  and s.from_user = uid), 0)
     - coalesce((select sum(es.amount) from public.expense_splits es
                 join public.expenses e on e.id = es.expense_id
                 where e.deleted_at is null and es.user_id = uid), 0)
     - coalesce((select sum(s.amount) from public.settlements s
-                where s.deleted_at is null and s.to_user = uid), 0);
+                where s.deleted_at is null and s.confirmed_at is not null
+                  and s.to_user = uid), 0);
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -3261,10 +3366,16 @@ begin
     raise exception 'That is not your payment to undo.';
   end if;
 
+  -- A payment nobody has confirmed never counted, so taking it back cannot
+  -- leave a later one explaining a balance that no longer exists.
+  if row_s.confirmed_at is null then
+    newest := p_settlement;
+  else
   -- The newest live payment between these two, in this same group scope.
   select id into newest
     from public.settlements
    where deleted_at is null
+     and confirmed_at is not null
      and (group_id is null) = (row_s.group_id is null)
      and coalesce(group_id, '00000000-0000-0000-0000-000000000000'::uuid)
        = coalesce(row_s.group_id, '00000000-0000-0000-0000-000000000000'::uuid)
@@ -3272,6 +3383,7 @@ begin
      and greatest(from_user, to_user) = greatest(row_s.from_user, row_s.to_user)
    order by settled_on desc, created_at desc
    limit 1;
+  end if;
 
   if newest is distinct from p_settlement then
     raise exception 'Only the most recent payment can be undone. Undo the later one first.';
@@ -3295,7 +3407,9 @@ begin
          case when uid = me then 'You undid a payment of ₹'
               else coalesce(my_name, 'Someone') || ' undid a payment of ₹' end
            || to_char(row_s.amount, 'FM999999990.00'),
-         'The balance is back to what it was'
+         case when row_s.confirmed_at is null
+              then 'It had not been confirmed, so no balance changed'
+              else 'The balance is back to what it was' end
            || coalesce(' · ' || gname, '')
            || coalesce(' · ' || row_s.note, ''),
          row_s.group_id, uid = me
@@ -3307,6 +3421,140 @@ begin
     'amount', row_s.amount,
     'other', other);
 end $$;
+
+-- ---------------------------------------------------------------------------
+--  Saying yes, or no, to a payment
+--
+--  Only the person the money went to may answer, and only while it is
+--  waiting. Several at once, because settling everything with somebody is one
+--  payment per group and should be one tap. Declining keeps the row, marked
+--  deleted, exactly as undoing does.
+-- ---------------------------------------------------------------------------
+create or replace function public.respond_settlements(p_ids uuid[], p_accept boolean)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  me       uuid := auth.uid();
+  my_name  text;
+  done     uuid[];
+  r        record;
+begin
+  if me is null then raise exception 'Not signed in.'; end if;
+  if p_accept is null then raise exception 'Say yes or no.'; end if;
+
+  with answered as (
+    update public.settlements
+       set confirmed_at = case when p_accept then now() end,
+           deleted_at   = case when p_accept then null else now() end
+     where id = any(p_ids) and to_user = me
+       and confirmed_at is null and deleted_at is null
+    returning id
+  ) select array_agg(id) into done from answered;
+
+  if done is null then
+    raise exception 'That payment is not waiting for you to confirm.';
+  end if;
+
+  select full_name into my_name from public.profiles where id = me;
+  for r in
+    select s.from_user, sum(s.amount) as total, count(*) as n,
+           min(s.group_id::text)::uuid as gid,
+           string_agg(coalesce(g.name, 'Not in a group') || ' ' || sw.money(s.amount),
+                      ' · ' order by s.amount desc) as parts
+    from public.settlements s left join public.groups g on g.id = s.group_id
+    where s.id = any(done)
+    group by s.from_user
+  loop
+    insert into public.notifications
+      (user_id, actor_id, type, title, body, group_id, is_read)
+    select uid, me,
+           case when p_accept then 'settlement_confirmed' else 'settlement_declined' end,
+           case when uid = me then 'You' else coalesce(my_name, 'Someone') end
+             || case when p_accept then ' confirmed a payment of ₹'
+                     else ' did not receive a payment of ₹' end
+             || to_char(r.total, 'FM999999990.00'),
+           case when p_accept then 'It counts now' else 'It does not count' end
+             || ' · ' || r.parts,
+           case when r.n = 1 then r.gid end, uid = me
+    from (select me as uid union select r.from_user) sides;
+  end loop;
+
+  return jsonb_build_object('ok', true, 'answered', cardinality(done));
+end $$;
+
+-- ---------------------------------------------------------------------------
+--  What changed since this phone last looked
+--
+--  p_since null sends every live expense and payment the caller may see.
+--  Otherwise only the rows touched since then, deleted ones included so that
+--  the phone can drop them.
+--
+--  `check` is what makes the short answer safe. Balances are built on the
+--  phone from every row, so one missing row is a wrong balance with nothing
+--  to show for it. It holds the count of live rows and a sum over their ids
+--  and versions; when the phone's own copy does not add up to the same, it
+--  asks again for everything. That covers whatever a timestamp cannot: rows
+--  deleted outright, joining or leaving a group, and a slow transaction that
+--  commits after a later one was already read.
+--
+--  security invoker on purpose: row level security decides what comes back.
+--  One jsonb value, so the API's cap on rows per response cannot shorten it.
+-- ---------------------------------------------------------------------------
+create or replace function sw.row_version(at timestamptz)
+returns bigint language sql stable set search_path = '' as $$
+  select floor(extract(epoch from at) * 1000)::bigint;
+$$;
+
+create or replace function sw.row_check(id uuid, at timestamptz)
+returns bigint language sql stable set search_path = '' as $$
+  select ('x' || left(id::text, 8))::bit(32)::bigint
+       + floor(extract(epoch from at) * 1000)::bigint % 1000000000;
+$$;
+
+create or replace function public.sync_ledger(p_since timestamptz default null)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  with e as materialized (
+    select * from public.expenses
+  ), s as materialized (
+    select * from public.settlements
+  )
+  select jsonb_build_object(
+    'at', now(),
+    'full', p_since is null,
+    'expenses', (select coalesce(jsonb_agg(jsonb_build_object(
+        'id', e.id, 'v', sw.row_version(e.updated_at),
+        'group_id', e.group_id, 'payer_id', e.payer_id, 'amount', e.amount,
+        'description', e.description, 'emoji', e.emoji, 'category', e.category,
+        'split_mode', e.split_mode, 'notes', e.notes, 'items', e.items,
+        'expense_date', e.expense_date, 'created_at', e.created_at,
+        'created_by', e.created_by, 'deleted_at', e.deleted_at,
+        'expense_splits', (select coalesce(jsonb_agg(jsonb_build_object(
+             'user_id', x.user_id, 'amount', x.amount)), '[]'::jsonb)
+           from public.expense_splits x where x.expense_id = e.id),
+        'expense_payers', (select coalesce(jsonb_agg(jsonb_build_object(
+             'user_id', x.user_id, 'amount', x.amount)), '[]'::jsonb)
+           from public.expense_payers x where x.expense_id = e.id)
+      )), '[]'::jsonb)
+      from e
+      where case when p_since is null then e.deleted_at is null
+                 else e.updated_at >= p_since - interval '2 minutes' end),
+    'settlements', (select coalesce(jsonb_agg(jsonb_build_object(
+        'id', s.id, 'v', sw.row_version(s.updated_at),
+        'group_id', s.group_id, 'from_user', s.from_user, 'to_user', s.to_user,
+        'amount', s.amount, 'note', s.note, 'settled_on', s.settled_on,
+        'created_by', s.created_by, 'created_at', s.created_at,
+        'confirmed_at', s.confirmed_at, 'deleted_at', s.deleted_at
+      )), '[]'::jsonb)
+      from s
+      where case when p_since is null then s.deleted_at is null
+                 else s.updated_at >= p_since - interval '2 minutes' end),
+    'check', jsonb_build_object(
+      'expenses', (select jsonb_build_array(count(*),
+                     coalesce(sum(sw.row_check(e.id, e.updated_at)), 0))
+                   from e where e.deleted_at is null),
+      'settlements', (select jsonb_build_array(count(*),
+                     coalesce(sum(sw.row_check(s.id, s.updated_at)), 0))
+                   from s where s.deleted_at is null)));
+$$;
 
 -- ============================================================================
 --  11c. DELETING A PERSON HAS TO ACTUALLY WORK
@@ -3783,7 +4031,8 @@ begin
     'expenses_binned', (select count(*) from public.expenses where deleted_at is not null),
     'settlements',     (select count(*) from public.settlements where deleted_at is null),
     'settled_paise',   (select coalesce(round(sum(amount) * 100), 0)::bigint
-                        from public.settlements where deleted_at is null),
+                        from public.settlements
+                        where deleted_at is null and confirmed_at is not null),
     'groups_reminding',(select count(*) from public.groups where settle_up_day is not null),
     -- Total value passing through the app. Not anyone's balance: the sum of
     -- every live expense, which is the only figure that is meaningful here.
@@ -4275,10 +4524,12 @@ begin
     where s.payer <> p_user
     union all
     select st.to_user, st.amount from public.settlements st
-     where st.group_id is null and st.deleted_at is null and st.from_user = p_user
+     where st.group_id is null and st.deleted_at is null
+       and st.confirmed_at is not null and st.from_user = p_user
     union all
     select st.from_user, -st.amount from public.settlements st
-     where st.group_id is null and st.deleted_at is null and st.to_user = p_user
+     where st.group_id is null and st.deleted_at is null
+       and st.confirmed_at is not null and st.to_user = p_user
   ), nets as (
     select friend, sum(amt) as net from edges group by friend
   )
@@ -4384,6 +4635,10 @@ grant execute on function sw.money(numeric)                                to au
 grant execute on function sw.shift_month_words(text, int)                  to authenticated;
 grant execute on function public.rename_category(text, text)               to authenticated;
 grant execute on function public.undo_settlement(uuid)                     to authenticated;
+grant execute on function public.respond_settlements(uuid[], boolean)      to authenticated;
+grant execute on function public.sync_ledger(timestamptz)                  to authenticated;
+grant execute on function sw.row_version(timestamptz)                      to authenticated;
+grant execute on function sw.row_check(uuid, timestamptz)                  to authenticated;
 
 grant execute on function public.admin_stats()                             to authenticated;
 grant execute on function public.admin_users(text, int, int)               to authenticated;

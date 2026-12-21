@@ -11,6 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import { toPaise } from './money'
+import { isWaiting } from './payments'
 import type { Expense, Group, Ledger, Paise, Uuid } from './types'
 
 /** One debt: `from` owes `to` this much. */
@@ -171,6 +172,7 @@ export function friendBalances(L: Pick<Ledger, 'me' | 'expenses' | 'settlements'
   })
 
   L.settlements.forEach((s) => {
+    if (isWaiting(s)) return
     const paise = toPaise(s.amount)
     if (s.from_user === me) {
       // I paid them, which cancels that much of what I owed.
@@ -244,6 +246,7 @@ export function groupMemberNets(
   })
 
   L.settlements.forEach((st) => {
+    if (isWaiting(st)) return
     if ((st.group_id || null) !== groupId) return
     const paise = toPaise(st.amount)
     // Paying someone back behaves like having paid that much more.

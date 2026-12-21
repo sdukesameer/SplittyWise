@@ -5,6 +5,7 @@
 
 import { expenseEdges, paidMap } from './balances'
 import { toPaise } from './money'
+import { batchPayments, isWaiting } from './payments'
 import type { IsoDate, Ledger, Paise, Settlement, Uuid } from './types'
 
 export interface PairExpenseItem {
@@ -31,7 +32,8 @@ export interface PairSettlementItem {
   emoji: string
   title: string
   note: string
-  groupId: Uuid | null
+  /** What went to each group. Settling everything at once covers several. */
+  parts: { id: Uuid; groupId: Uuid | null; paise: Paise }[]
   delta: Paise
   clearsBalance?: boolean
 }
@@ -67,22 +69,21 @@ export function pairLedger(L: Pick<Ledger, 'me' | 'expenses' | 'settlements'>, f
     })
   })
 
-  L.settlements.forEach((s) => {
-    const between =
-      (s.from_user === me && s.to_user === friendId) || (s.from_user === friendId && s.to_user === me)
-    if (!between) return
-
-    const paise = toPaise(s.amount)
+  const between = L.settlements.filter(
+    (s) => !isWaiting(s) && ((s.from_user === me && s.to_user === friendId) || (s.from_user === friendId && s.to_user === me)),
+  )
+  batchPayments(between).forEach((b) => {
+    const s = b.rows[0]
     items.push({
       kind: 'settlement',
       id: s.id,
       date: s.settled_on,
       sortKey: s.settled_on + 'T' + (s.created_at || ''),
       emoji: '✅',
-      title: s.from_user === me ? 'You paid them' : 'They paid you',
+      title: b.from === me ? 'You paid them' : 'They paid you',
       note: s.note || '',
-      groupId: s.group_id,
-      delta: s.from_user === me ? paise : -paise,
+      parts: b.rows.map((r) => ({ id: r.id, groupId: r.group_id ?? null, paise: toPaise(r.amount) })),
+      delta: b.from === me ? b.total : -b.total,
     })
   })
 
@@ -117,7 +118,7 @@ export function groupSettlements(L: Pick<Ledger, 'me' | 'settlements'>, gid: Uui
   const me = L.me
 
   return L.settlements
-    .filter((s) => !s.deleted_at && (s.group_id || null) === gid)
+    .filter((s) => !s.deleted_at && !isWaiting(s) && (s.group_id || null) === gid)
     .map((s) => {
       const paise = toPaise(s.amount)
       const mine = s.from_user === me || s.to_user === me
@@ -157,7 +158,7 @@ export function undoableSettlement(
   const scoped = !!opts && Object.prototype.hasOwnProperty.call(opts, 'groupId')
 
   const live = L.settlements.filter((s) => {
-    if (s.deleted_at) return false
+    if (s.deleted_at || isWaiting(s)) return false
     if (scoped && (s.group_id || null) !== gid) return false
     if (other) {
       const between = (s.from_user === me && s.to_user === other) || (s.from_user === other && s.to_user === me)

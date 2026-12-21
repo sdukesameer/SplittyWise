@@ -39,6 +39,8 @@ const WORTH_AN_EMAIL = new Set([
   // A payment being un-recorded moves somebody's balance without them
   // doing anything, which is exactly when an email is worth sending.
   'settlement_undone',
+  // You said you paid, they say it never arrived: worth hearing at once.
+  'settlement_declined',
   'nudge',
   'settle_reminder',
   // The month is over and here is where you stand — the one email that is
@@ -84,13 +86,14 @@ function fingerprint(n) {
 const LISTED = new Set(['settle_reminder', 'month_summary', 'recurring_failed']);
 
 // Types where the heading ends in the one figure the mail is about.
-const HERO_FROM_TITLE = new Set(['settlement', 'settlement_undone']);
+const HERO_FROM_TITLE = new Set(['settlement', 'settlement_undone', 'settlement_declined']);
 
 // The small uppercase label above the heading — what kind of mail this is,
 // readable before the sentence is.
 const KICKER = {
   settlement: 'Payment recorded',
   settlement_undone: 'Payment undone',
+  settlement_declined: 'Payment not received',
   settle_reminder: 'Settle up',
   month_summary: 'Your month',
   recurring_posted: 'Added automatically',

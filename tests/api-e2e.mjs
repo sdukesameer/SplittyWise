@@ -458,6 +458,42 @@ try {
   });
   const sid2 = Array.isArray(pay2.body) && pay2.body[0] && pay2.body[0].id;
 
+  const row1 = Array.isArray(pay.body) && pay.body[0];
+  ok('a payment from the payer waits for the receiver', row1 && row1.confirmed_at === null, row1);
+  const spoof = await B.api.insert('settlements', {
+    group_id: gid, from_user: B.id, to_user: A.id, amount: 1, created_by: B.id,
+    confirmed_at: new Date().toISOString(),
+  });
+  const spoofed = Array.isArray(spoof.body) && spoof.body[0];
+  ok('and cannot be sent in already confirmed', spoofed && spoofed.confirmed_at === null, spoof.body);
+  const selfYes = await B.api.rpc('respond_settlements', { p_ids: [sid], p_accept: true });
+  ok('the payer cannot confirm their own payment', !selfYes.ok, selfYes.body);
+  const strangerYes = await C.api.rpc('respond_settlements', { p_ids: [sid], p_accept: true });
+  ok('nor can a stranger', !strangerYes.ok, strangerYes.body);
+  const no = await A.api.rpc('respond_settlements', { p_ids: [spoofed && spoofed.id], p_accept: false });
+  ok('the receiver can say it never arrived', no.ok, no.body);
+  const yes = await A.api.rpc('respond_settlements', { p_ids: [sid, sid2], p_accept: true });
+  ok('and confirm several at once', yes.ok && yes.body.answered === 2, yes.body);
+  const hard = await B.api.del('settlements?id=eq.' + sid);
+  const still = await A.api.select('settlements?id=eq.' + sid + '&select=id');
+  ok('a payment cannot be deleted in silence', (still.body || []).length === 1, { status: hard.status });
+
+  // ---- sync_ledger: only what changed, and a checksum that proves it ----
+  const full = await A.api.rpc('sync_ledger', {});
+  ok('a first sync sends everything', full.ok && full.body.full === true
+    && full.body.expenses.length === full.body.check.expenses[0], full.body && full.body.check);
+  const sumOf = (rows) => rows.reduce((t, r) => t + parseInt(r.id.slice(0, 8), 16) + (r.v % 1000000000), 0);
+  ok('and its checksum matches the rows', full.ok
+    && sumOf(full.body.expenses) === full.body.check.expenses[1]
+    && sumOf(full.body.settlements) === full.body.check.settlements[1], full.body && full.body.check);
+  const later = await A.api.rpc('sync_ledger', { p_since: new Date(Date.now() + 3600e3).toISOString() });
+  ok('nothing new sends no rows, and the same checksum', later.ok
+    && later.body.expenses.length === 0 && later.body.settlements.length === 0
+    && JSON.stringify(later.body.check) === JSON.stringify(full.body.check), later.body);
+  const outsider = await C.api.rpc('sync_ledger', {});
+  ok('a stranger’s sync does not include it', outsider.ok
+    && !outsider.body.settlements.some((s) => s.id === sid), outsider.body && outsider.body.check);
+
   const undoOld = await B.api.rpc('undo_settlement', { p_settlement: sid });
   ok('only the most recent payment can be undone', !undoOld.ok,
     { status: undoOld.status, body: undoOld.body });

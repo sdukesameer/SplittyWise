@@ -7,8 +7,8 @@
    - Loaded once and kept in TanStack Query under ['ledger', uid].
    - Anything queued offline is merged in, marked pending, so a balance is
      right the moment you add something with no signal.
-   - The last good copy is kept in IndexedDB, so the app opens with numbers
-     on a bad connection instead of a spinner.
+   - The last good copy is kept in IndexedDB. The app opens with it at once,
+     then asks sync_ledger() for only what changed since (domain/sync.ts).
    - A realtime subscription on your notifications refetches when somebody
      else changes something you are part of.
    --------------------------------------------------------------------------- */
@@ -18,38 +18,46 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { supabase, isOfflineError, errorMessage } from './supabase'
 import { queued, dequeue, readCachedLedger, writeCachedLedger } from './outbox'
 import { toast } from './toast'
+import { applySync, type SyncResponse } from '@/domain/sync'
 import type { Expense, Ledger, Profile, Settlement, Uuid } from '@/domain/types'
 
 export const ledgerKey = (uid: string) => ['ledger', uid] as const
 export const unreadKey = (uid: string) => ['unread', uid] as const
 
-const EXPENSE_COLUMNS =
-  'id, group_id, payer_id, amount, description, emoji, category, split_mode, notes, items, ' +
-  'expense_date, created_at, created_by, expense_splits(user_id, amount), expense_payers(user_id, amount)'
+/** The last synced ledger, without anything from the outbox in it. */
+let synced: Ledger | null = null
+
+/** Expenses and payments: what changed since `base`, or everything if that does not add up. */
+async function syncRows(base: Ledger | null) {
+  if (base?.syncedAt) {
+    const { data, error } = await supabase.rpc('sync_ledger', { p_since: base.syncedAt })
+    if (error) throw error
+    const merged = applySync(base, data as SyncResponse)
+    if (merged) return merged
+  }
+  const { data, error } = await supabase.rpc('sync_ledger', { p_since: null })
+  if (error) throw error
+  const all = applySync(null, data as SyncResponse)
+  if (!all) throw new Error('Your expenses did not load completely. Try again.')
+  return all
+}
 
 async function fetchLedger(me: Uuid): Promise<Ledger> {
-  const [friendRes, expRes, setRes, grpRes, memRes, catRes, nickRes, presetRes] = await Promise.all([
+  if (synced?.me !== me) synced = await readCachedLedger<Ledger>(me, Infinity)
+  const [rows, friendRes, grpRes, memRes, catRes, nickRes, presetRes] = await Promise.all([
+    syncRows(synced),
     supabase.from('friendships').select('user_a, user_b'),
-    // Live rows only: deleted ones wait thirty days in Trash but must not
-    // touch a balance meanwhile.
-    supabase.from('expenses').select(EXPENSE_COLUMNS).is('deleted_at', null).order('expense_date', { ascending: false }),
-    supabase
-      .from('settlements')
-      .select('id, group_id, from_user, to_user, amount, note, settled_on, created_by, created_at, deleted_at')
-      .is('deleted_at', null)
-      .order('settled_on', { ascending: false }),
     supabase.from('groups').select('id, name, emoji, group_type, simplify_debts, cover_path, whiteboard, settle_up_day, rounding, created_by, created_at'),
     supabase.from('group_members').select('group_id, user_id, role, default_split_mode'),
     supabase.from('user_categories').select('id, user_id, name, emoji, budget_paise, is_custom, sort_order').order('sort_order'),
     supabase.from('nicknames').select('user_id, other_id, nickname'),
     supabase.from('split_presets').select('id, user_id, group_id, name, mode, config'),
   ])
-  const firstError = friendRes.error || expRes.error || setRes.error || grpRes.error || memRes.error
+  const firstError = friendRes.error || grpRes.error || memRes.error
   if (firstError) throw firstError
 
   const friendIds = (friendRes.data ?? []).map((f) => (f.user_a === me ? f.user_b : f.user_a))
-  const expenses = (expRes.data ?? []) as unknown as Expense[]
-  const settlements = (setRes.data ?? []) as Settlement[]
+  const { expenses, settlements, syncedAt } = rows
 
   // Anyone appearing anywhere needs a name — a group can hold someone you
   // have not befriended directly.
@@ -82,7 +90,7 @@ async function fetchLedger(me: Uuid): Promise<Ledger> {
   const nicknames: Record<Uuid, string> = {}
   for (const n of nickRes.data ?? []) if (n.user_id === me) nicknames[n.other_id] = n.nickname
 
-  return {
+  synced = {
     me,
     people,
     friendIds,
@@ -95,7 +103,9 @@ async function fetchLedger(me: Uuid): Promise<Ledger> {
     categories: (catRes.error ? [] : catRes.data ?? []) as Ledger['categories'],
     nicknames,
     presets: (presetRes.error ? [] : presetRes.data ?? []) as Ledger['presets'],
+    syncedAt,
   }
+  return synced
 }
 
 /** Put anything waiting in the outbox into a freshly loaded ledger. */
@@ -113,6 +123,15 @@ async function withPending(L: Ledger): Promise<Ledger> {
 }
 
 export function useLedger(me: Uuid) {
+  const qc = useQueryClient()
+  // Open with what this phone already has. The sync below replaces it.
+  useEffect(() => {
+    void (async () => {
+      const cached = await readCachedLedger<Ledger>(me)
+      const L = cached && (await withPending(cached))
+      if (L && !qc.getQueryData(ledgerKey(me))) qc.setQueryData(ledgerKey(me), L)
+    })()
+  }, [me, qc])
   const query = useQuery({
     queryKey: ledgerKey(me),
     queryFn: async () => {

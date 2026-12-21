@@ -92,10 +92,11 @@ export async function dequeue(id: string) {
 /** Older than this, a cached ledger is thrown away: week-old balances are worse than a spinner. */
 const CACHE_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000
 
-export async function readCachedLedger<T>(userId: string): Promise<T | null> {
+/** A sync may start from an older copy (maxAge Infinity): it is checked against the server first. */
+export async function readCachedLedger<T>(userId: string, maxAge = CACHE_MAX_AGE_MS): Promise<T | null> {
   try {
     const row = (await run('readonly', CACHE, (s) => s.get(userId))) as { savedAt: number; ledger: T } | undefined
-    if (!row || Date.now() - row.savedAt > CACHE_MAX_AGE_MS) return null
+    if (!row || Date.now() - row.savedAt > maxAge) return null
     return row.ledger
   } catch {
     return null

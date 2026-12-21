@@ -24,6 +24,8 @@ const EMOJI: Record<string, string> = {
   expense_restored: '♻️',
   settlement: '✅',
   settlement_undone: '↩️',
+  settlement_confirmed: '🤝',
+  settlement_declined: '🚫',
   settle_reminder: '📅',
   month_summary: '📊',
   recurring_posted: '🔁',

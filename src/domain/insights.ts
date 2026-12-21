@@ -5,6 +5,7 @@
 import { peopleOn } from './balances'
 import { categoryOf } from './emoji'
 import { rupees, toPaise } from './money'
+import { isWaiting } from './payments'
 import type { Expense, Ledger, Paise, Uuid } from './types'
 
 /**
@@ -242,6 +243,7 @@ export function buildCsv(
 
   L.settlements
     .filter((st) => {
+      if (isWaiting(st)) return false
       if (scope.groupId !== undefined && (st.group_id || null) !== scope.groupId) return false
       if (scope.withFriend) {
         if (st.from_user !== scope.withFriend && st.to_user !== scope.withFriend) return false

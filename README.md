@@ -1393,6 +1393,18 @@ does all of it in one transaction, so a half-written expense — money owed to
 nobody — is impossible. The same reason applies to `create_group()` and
 `add_friend_by_email()`.
 
+### Payments wait for the person who was paid
+
+A payment recorded by the person who received it counts at once. One recorded
+by the payer has `confirmed_at` null and moves nobody's balance until the
+receiver confirms it with `respond_settlements()`. The database decides which,
+never the client. Declining or undoing keeps the row, marked deleted. The rule
+lives in `isWaiting()` in the app and as `confirmed_at is not null` in every
+SQL balance; `./scripts/db nets` compares the two.
+
+Settling everything with somebody writes one payment per group in one insert,
+so each group shows its own part, and the other person gets one notification.
+
 ### Why profile reads are locked down
 
 `profiles` is readable only for yourself, your friends, and people you share a
@@ -1693,6 +1705,7 @@ These changes needed a hand:
 
 | Change | What to do |
 |---|---|
+| December 2026: payments are confirmed by the receiver, and the app syncs only what changed | `./scripts/db apply` **before** deploying the app, which calls `sync_ledger()` and cannot load without it. Payments already recorded stay confirmed |
 | December 2026 hardening: clients can no longer insert friendships, group members, invites, expenses, splits or payers directly, nor change `profiles.email`, `groups.created_by` or `group_members.role`; settlements must be between people who split; the picture buckets show only pictures you could already see | `./scripts/db apply`, then `./scripts/db audit` and `./scripts/db attack`. The app already used the RPCs for all of it, so nothing in it changes. If the apply prints a notice about the buckets, set both to 1 MB and `image/jpeg, image/png, image/webp` under Storage |
 | The `receipts` bucket is gone — receipts are read on the device and the image is discarded | `./scripts/db empty-receipts`, then delete the bucket in the dashboard. [Details](#deleting-the-old-receipts-bucket) — Supabase refuses to let SQL delete a bucket |
 | `groups.settle_up_on` (one fixed date) became `groups.settle_up_day` (a day of the month, reminded monthly) | Nothing. The schema copies the day across and drops the old column |
@@ -1700,21 +1713,19 @@ These changes needed a hand:
 
 ---
 
-## The one thing still outstanding
+## How the ledger stays in step
 
 Balances are derived from the whole ledger on the device, which is why they
-can never drift — but it means `fetchLedger` fetches every live expense at
-each launch. That is imperceptible at a few hundred and a noticeable pause
-approaching a couple of thousand.
+can never drift. The phone does not download it all each time: it keeps a copy
+and asks `sync_ledger()` for the rows whose `updated_at` moved since the last
+sync, deleted ones included. Triggers maintain `updated_at`, also when only an
+expense's splits or payers change.
 
-Paginating the fetch is not enough on its own: a partial ledger produces a
-wrong balance, silently. Doing it properly means computing pairwise balances
-in Postgres and having the phone read totals rather than build them, after
-which the expense lists can page freely. That is the remaining work, and it
-is deliberately not started — the client engine is heavily tested, and
-replacing it before the size actually calls for it would trade certainty for
-speed nobody needs yet.
+A partial ledger would produce a wrong balance, silently. So every answer
+carries the count of live rows and a checksum of their ids and versions. If
+the phone's copy does not add up to the same (a row deleted outright, a group
+joined or left), it throws the copy away and loads everything. The merging is
+in `src/domain/sync.ts`, the loading in `src/lib/ledger.ts`.
 
-The soft-delete filter (`deleted_at is null`) and the per-user index on it
-are already in place, so the query that summarisation would replace is at
-least the right shape.
+The server still reads every row you can see to work out the checksum; what
+shrinks is the download.

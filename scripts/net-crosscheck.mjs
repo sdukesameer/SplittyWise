@@ -47,7 +47,7 @@ const expenses = q(`
 
 const settlements = q(`
   select group_id, from_user, to_user, amount from public.settlements
-  where deleted_at is null`);
+  where deleted_at is null and confirmed_at is not null`);
 
 const members = q("select group_id, user_id from public.group_members");
 
