@@ -268,7 +268,9 @@ realtime as (
 --      so the explicit grant list is the whole story — but a function that
 --      is granted and does not look at its caller is an open door. Every one
 --      on the list should reference auth.uid(), sw.is_admin, or be a pure
---      helper that takes the caller as an argument.
+--      helper that takes the caller as an argument. Security definer only:
+--      an invoker function such as sync_ledger() is held to the caller's own
+--      row level security, so it can read nothing they could not already.
 authed_unguarded as (
   select
     'every function a user can call checks its caller' as check,
@@ -280,6 +282,7 @@ authed_unguarded as (
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname in ('public', 'sw')
       and p.prokind = 'f'
+      and p.prosecdef
       and has_function_privilege('authenticated', p.oid, 'EXECUTE')
   ) f
   where def not like '%auth.uid()%'
@@ -361,6 +364,8 @@ rpc_only as (
       (tablename in ('friendships', 'group_members', 'invites', 'expenses')
         and cmd = 'INSERT')
       or (tablename = 'expenses' and cmd = 'UPDATE')
+      -- Recorded by insert, but changed only by the RPCs that tell both sides.
+      or (tablename = 'settlements' and cmd in ('UPDATE', 'DELETE', 'ALL'))
       or (tablename in ('expense_splits', 'expense_payers') and cmd <> 'SELECT')
     )
 ),
