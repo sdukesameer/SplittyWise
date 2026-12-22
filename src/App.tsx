@@ -10,6 +10,7 @@ import { readDevicePref, writeDevicePref } from './lib/settings'
 import { errorMessage, supabase } from './lib/supabase'
 import { today } from './lib/today'
 import { openAdd } from './lib/ui-store'
+import { CrashScreen } from './components/CrashScreen'
 import { Logo } from './components/Logo'
 import { Shell } from './components/Shell'
 import { Button, ConfirmHost, Empty, Spinner, Toaster } from './components/ui'
@@ -50,19 +51,21 @@ export function App() {
 
   return (
     <>
-      {!ready ? (
-        <Splash />
-      ) : !user ? (
-        <AuthScreen />
-      ) : recovery ? (
-        <ResetPassword />
-      ) : (
-        <LockGate>
-          <AppDataProvider key={user.id} fallback={(error, retry) => (error ? <CannotLoad error={error} retry={retry} /> : <Splash />)}>
-            <SignedIn />
-          </AppDataProvider>
-        </LockGate>
-      )}
+      <CrashScreen>
+        {!ready ? (
+          <Splash />
+        ) : !user ? (
+          <AuthScreen />
+        ) : recovery ? (
+          <ResetPassword />
+        ) : (
+          <LockGate>
+            <AppDataProvider key={user.id} fallback={(error, retry) => (error ? <CannotLoad error={error} retry={retry} /> : <Splash />)}>
+              <SignedIn />
+            </AppDataProvider>
+          </LockGate>
+        )}
+      </CrashScreen>
       <Toaster />
       <ConfirmHost />
     </>

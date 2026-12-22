@@ -21,7 +21,7 @@ interface AuthState {
   isAdmin: boolean
   /** Write to your own profiles row; the screen updates at once. */
   saveProfile: (patch: Partial<Profile>) => Promise<string | null>
-  reloadProfile: () => Promise<void>
+  reloadProfile: () => Promise<unknown>
   passwordChanged: () => void
   signOut: () => Promise<void>
 }
@@ -76,14 +76,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc])
 
   const reloadProfile = useCallback(async () => {
-    if (!userId) return
+    if (!userId) return false
     const { data } = await supabase.from('profiles').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle()
     if (data) setProfile(data as Profile)
+    return !!data
   }, [userId])
 
   useEffect(() => {
     if (!userId) return
-    void reloadProfile()
+    // Opening on a weak signal often loses the first request. Keep trying
+    // rather than run without this person's settings until the next launch.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const load = async (wait: number) => {
+      const ok = await reloadProfile().catch(() => false)
+      if (!ok && !stopped) timer = setTimeout(() => void load(Math.min(wait * 2, 60_000)), wait)
+    }
+    void load(2000)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
   }, [userId, reloadProfile])
 
   const saveProfile = useCallback(

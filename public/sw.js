@@ -30,9 +30,17 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      await self.clients.claim();
+      // A phone can keep the page from before the React rebuild open for
+      // weeks, showing errors fixed long ago. It cannot reload itself.
+      if (keys.some((k) => /^splittywise-v\d+$/.test(k))) {
+        const open = await self.clients.matchAll({ type: 'window' });
+        await Promise.all(open.map((c) => c.navigate(c.url).catch(() => undefined)));
+      }
+    })(),
   );
 });
 

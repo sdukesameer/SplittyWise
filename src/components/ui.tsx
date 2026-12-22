@@ -313,6 +313,8 @@ export function Sheet({
     }
     window.addEventListener('keydown', onKey)
     requestAnimationFrame(() => {
+      // Somebody quick is already typing in it: do not take the cursor away.
+      if (panel.current?.contains(document.activeElement)) return
       const target = panel.current?.querySelector<HTMLElement>('[autofocus], [data-autofocus]')
       ;(target ?? panel.current)?.focus({ preventScroll: true })
     })

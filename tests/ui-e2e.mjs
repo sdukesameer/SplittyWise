@@ -480,6 +480,28 @@ step('payments wait for a yes, and say which group', async () => {
   await ctx.close()
 })
 
+step('errors: ours are shown, others are not, a crash is not a blank page', async () => {
+  const { page, ctx } = await newPage()
+  await signIn(page)
+  const throwAs = (message) => page.evaluate((message) => dispatchEvent(new ErrorEvent('error', { message })), message)
+  await throwAs('Script error.')
+  await sleep(300)
+  check('another script failing in the page is not blamed on the app', !/something broke/i.test(await text(page)))
+  await throwAs('boom')
+  await sees(page, /Something broke: boom/)
+  check('one of ours still is', true)
+  await page.evaluate(() => {
+    globalThis.__mock.expenses.push({ ...globalThis.__mock.expenses[0], id: '00000000-0000-4000-8000-000000009999', description: {} })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await go(page, '/groups/00000000-0000-4000-8000-000000000101')
+  await sees(page, /This screen stopped working/)
+  check('a screen that crashes says so, with a way back', true)
+  await page.waitForFunction(() => globalThis.__mock.error_reports.length === 2, { timeout: 4000 })
+  check('and is reported', true)
+  await ctx.close()
+})
+
 step('groups, categories, trash, repeats', async () => {
   const { page, ctx } = await newPage()
   await signIn(page)

@@ -226,6 +226,26 @@ const post = (record, { secret = 'shh', type = 'INSERT' } = {}) => new Request(
   check('and shows the notification either way', shown, 4);
 }
 {
+  // A page from before the React rebuild cannot reload itself, so the new
+  // service worker does it. Pages from any later build are left alone.
+  const { readFileSync } = await import('node:fs');
+  const activate = async (cached) => {
+    const handlers = {}, moved = [], dropped = [];
+    const self = {
+      addEventListener: (k, f) => { handlers[k] = f; },
+      clients: { claim: async () => {}, matchAll: async () => [{ url: '/x', navigate: async (u) => { moved.push(u); } }] },
+    };
+    const caches = { keys: async () => cached, delete: async (k) => { dropped.push(k); } };
+    new Function('self', 'caches', readFileSync('public/sw.js', 'utf8'))(self, caches);
+    let done;
+    handlers.activate({ waitUntil: (p) => { done = p; } });
+    await done;
+    return [moved.length, dropped.length];
+  };
+  check('a page from the old app is reloaded into the new one', await activate(['splittywise-v37']), [1, 1]);
+  check('a page from a recent build is not', await activate(['splittywise-abc123']), [0, 1]);
+}
+{
   const seen = world({ claimable: false });
   await notify(post(NOTIF));
   check('a webhook delivered twice buzzes once', seen.pushes.length, 0);
