@@ -109,8 +109,8 @@ self.addEventListener('push', (event) => {
   const jobs = [
     self.registration.showNotification(String(data.title || 'SplittyWise').slice(0, 120), {
       body: String(data.body || '').slice(0, 300),
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      icon: '/icons/bill-192.png',
+      badge: '/icons/bill-badge-96.png',
       tag: String(data.tag || 'splittywise'),
       renotify: Boolean(data.renotify),
       data: { url: typeof data.url === 'string' ? data.url : '/activity' },

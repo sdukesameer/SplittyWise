@@ -448,6 +448,7 @@ step('payments wait for a yes, and say which group', async () => {
   await sees(page, /Ravi paid you[\s\S]*20,500[\s\S]*Flat 4B · 2 payments[\s\S]*20,300/)
   check('the total paid is broken down by group', true)
   await go(page, '/groups/00000000-0000-4000-8000-000000000101')
+  await sees(page, /Balances\s+Totals/)
   await clickText(page, 'main button', /^balances$/)
   await sees(page, /Paid back here so far[\s\S]*Ravi Kumar paid you[\s\S]*20,300/)
   check('and the group shows only its own part', true)
