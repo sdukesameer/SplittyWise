@@ -580,7 +580,24 @@ create policy profiles_update on public.profiles
   for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
--- Your own row, with its settings.
+-- RLS is row-level, so the policy above let you rewrite EVERY column of your
+-- own row — `email` included. notify-email.mjs mails profiles.email, so
+-- pointing it at somebody else's address and switching email_notify on made
+-- this app send mail, with text you wrote, to anyone you liked. It also let
+-- you squat a stranger's address: add_friend_by_email() would then befriend
+-- you in their place, and their own signup would fail on the unique index.
+--
+-- So the client gets exactly the columns the app edits, and nothing else.
+-- `email` follows the login address through sync_profile_email() below;
+-- is_admin keeps its trigger as well, so it is refused twice over.
+-- Reading is row-level too: a friend's row carried their notification
+-- settings, email schedule, last mail and whether they are an admin. The
+-- screens need a name, a photo, an address and a UPI ID, so that is all
+-- anyone may select. Your own settings come from my_profile() below.
+revoke select on public.profiles from authenticated, anon;
+grant select (id, full_name, email, avatar_emoji, avatar_path, upi_id)
+  on public.profiles to authenticated;
+
 create or replace function public.my_profile()
 returns json language sql security definer stable set search_path = '' as $$
   select json_build_object(
@@ -592,16 +609,6 @@ returns json language sql security definer stable set search_path = '' as $$
   from public.profiles p where p.id = auth.uid();
 $$;
 
--- RLS is row-level, so the policy above let you rewrite EVERY column of your
--- own row — `email` included. notify-email.mjs mails profiles.email, so
--- pointing it at somebody else's address and switching email_notify on made
--- this app send mail, with text you wrote, to anyone you liked. It also let
--- you squat a stranger's address: add_friend_by_email() would then befriend
--- you in their place, and their own signup would fail on the unique index.
---
--- So the client gets exactly the columns the app edits, and nothing else.
--- `email` follows the login address through sync_profile_email() below;
--- is_admin keeps its trigger as well, so it is refused twice over.
 revoke update on public.profiles from authenticated, anon;
 grant update (full_name, avatar_emoji, upi_id, avatar_path,
               notify_prefs, ui_prefs, email_notify, email_cadence, email_hour,
@@ -967,18 +974,50 @@ revoke insert, update, delete on public.push_subscriptions from authenticated, a
 -- ============================================================================
 
 -- Adding somebody by address hands back their name and opens their profile
--- (UPI ID and photo included), so a script with a list of addresses could
--- otherwise harvest every account on it. Nobody adds forty people an hour
--- by hand; past that the two by-email functions refuse until it calms down.
--- Counted from the notifications they write, so nothing new is stored.
+-- (UPI ID and photo included), and "nobody uses that address" is an answer
+-- too, so both are limited: forty people and twenty unknown addresses an
+-- hour, which nobody reaches by hand. Every lookup is counted in a table of
+-- its own: who, when and whether it was found, never the address.
+create table if not exists public.email_lookups (
+  user_id  uuid not null references public.profiles(id) on delete cascade,
+  found    boolean not null,
+  at       timestamptz not null default now()
+);
+create index if not exists idx_email_lookups_user on public.email_lookups(user_id, at);
+alter table public.email_lookups enable row level security;
+revoke all on public.email_lookups from anon, authenticated;
+drop policy if exists email_lookups_admin on public.email_lookups;
+create policy email_lookups_admin on public.email_lookups
+  for select to authenticated using ((select sw.is_admin((select auth.uid()))));
+
+create or replace function sw.note_email_lookup(uid uuid, was_found boolean)
+returns void language sql security definer set search_path = '' as $$
+  delete from public.email_lookups where user_id = uid and at < now() - interval '1 hour';
+  insert into public.email_lookups (user_id, found) values (uid, was_found);
+$$;
+
 create or replace function sw.limit_adds_by_email(uid uuid)
 returns void language plpgsql security definer set search_path = '' as $$
+declare
+  hits   int;
+  misses int;
 begin
-  if (select count(*) from public.notifications n
-       where n.actor_id = uid
-         and n.type in ('friend_added', 'group_added')
-         and n.created_at > now() - interval '1 hour') >= 40 then
+  -- A lookup that cannot be counted is not answered at all.
+  if current_setting('transaction_read_only') = 'on' then
+    raise exception 'This has to be sent as a POST.' using errcode = 'read_only_sql_transaction';
+  end if;
+  -- One at a time per person, or a burst sent together is all counted as none.
+  perform pg_advisory_xact_lock(hashtextextended('email-lookup:' || uid, 0));
+  select count(*) filter (where l.found), count(*) filter (where not l.found)
+    into hits, misses
+    from public.email_lookups l
+   where l.user_id = uid and l.at > now() - interval '1 hour';
+  if hits >= 40 then
     raise exception 'You have added a lot of people in the last hour. Try again later.'
+      using errcode = 'check_violation';
+  end if;
+  if misses >= 20 then
+    raise exception 'You have tried a lot of addresses in the last hour. Try again later.'
       using errcode = 'check_violation';
   end if;
 end $$;
@@ -1000,7 +1039,10 @@ begin
   select * into target from public.profiles
   where email = lower(trim(friend_email));
 
-  if target.id is null then return json_build_object('ok', false, 'error', 'no_user'); end if;
+  if target.id is null then
+    perform sw.note_email_lookup(me, false);
+    return json_build_object('ok', false, 'error', 'no_user');
+  end if;
   if target.id = me   then return json_build_object('ok', false, 'error', 'self');    end if;
   if sw.are_friends(me, target.id) then
     return json_build_object('ok', false, 'error', 'already');
@@ -1008,6 +1050,7 @@ begin
 
   insert into public.friendships (user_a, user_b, created_by)
   values (least(me, target.id), greatest(me, target.id), me);
+  perform sw.note_email_lookup(me, true);
 
   select full_name into my_name from public.profiles where id = me;
 
@@ -1138,13 +1181,17 @@ begin
   perform sw.limit_adds_by_email(me);
 
   select * into target from public.profiles where email = lower(trim(p_email));
-  if target.id is null then return json_build_object('ok', false, 'error', 'no_user'); end if;
+  if target.id is null then
+    perform sw.note_email_lookup(me, false);
+    return json_build_object('ok', false, 'error', 'no_user');
+  end if;
 
   if sw.is_group_member(p_group_id, target.id) then
     return json_build_object('ok', false, 'error', 'already');
   end if;
 
   insert into public.group_members (group_id, user_id) values (p_group_id, target.id);
+  perform sw.note_email_lookup(me, true);
 
   -- Sharing a group implies knowing each other, so mirror Splitwise and
   -- auto-friend them. Keeps 1:1 balances reachable after the group is gone.

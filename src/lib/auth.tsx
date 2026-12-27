@@ -5,10 +5,6 @@ import { supabase } from './supabase'
 import { incoming } from './legacy-links'
 import type { Profile } from '@/domain/types'
 
-/** Before my_profile() exists in the database. Delete once it is applied. */
-const PROFILE_COLUMNS =
-  'id, full_name, email, avatar_emoji, avatar_path, upi_id, notify_prefs, ui_prefs, email_notify, email_cadence, email_hour, is_admin'
-
 interface AuthState {
   ready: boolean
   session: Session | null
@@ -76,8 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const reloadProfile = useCallback(async () => {
     if (!userId) return false
     // Your own row, with the settings only you need.
-    let { data, error } = await supabase.rpc('my_profile')
-    if (error?.code === 'PGRST202') ({ data, error } = await supabase.from('profiles').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle())
+    const { data } = await supabase.rpc('my_profile')
     if (data) setProfile(data as Profile)
     return !!data
   }, [userId])

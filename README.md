@@ -204,9 +204,9 @@ Where each kind of test lives:
 | `tests/server-wiring.test.mjs` | The app against `schema.sql`: every function, argument, column and grant the client relies on exists |
 | `tests/ui-e2e.mjs` | The built app in Chrome under the production security policy: signing in, adding online and offline, settings, every page on desktop and phone |
 
-The whole database is one file: `supabase/schema.sql` — 24 tables, 48
-row-level-security policies, 9 private RLS helpers, 10 triggers and 27
-indexes, about 2,400 lines. It is written to be re-run: applying it twice is
+The whole database is one file: `supabase/schema.sql` — 25 tables, 48
+row-level-security policies, a private `sw` schema of helpers, and the
+triggers and indexes they need. It is written to be re-run: applying it twice is
 the same as applying it once.
 
 ---
@@ -318,12 +318,13 @@ select table_name from information_schema.tables
 where table_schema = 'public' order by table_name;
 ```
 
-Expect exactly these twenty-four:
+Expect exactly these twenty-five:
 
 ```
 allowed_emails        groups
 admin_audit           invites
 app_settings          nicknames
+email_lookups
 banned_emails         notifications
 error_reports         profiles
 expense_comments      push_subscriptions
@@ -339,7 +340,8 @@ The last five of those alphabetically — `admin_audit`, `allowed_emails`,
 `app_settings`, `banned_emails` and `error_reports` — belong to the admin
 console (section 12). Nothing a normal client does can write to any of them.
 Nor to `test_signup_passes`, which only `./scripts/db e2e` writes, with the
-service key (see Running the tests).
+service key (see Running the tests), nor to `email_lookups`, which counts how
+many addresses each person has looked up in the last hour.
 
 Anything **extra** is left over from something else and worth looking at —
 audit check 13 flags it for you.
@@ -1705,6 +1707,7 @@ These changes needed a hand:
 
 | Change | What to do |
 |---|---|
+| December 2026: your own settings load through `my_profile()`, friends load only what the screens show, and adding people by email has hourly limits | Deploy the app **first**, then `./scripts/db apply`. The new app works with either database. The one before it cannot load your settings once this is applied, so reopen the app on every phone |
 | December 2026: payments are confirmed by the receiver, and the app syncs only what changed | `./scripts/db apply` **before** deploying the app, which calls `sync_ledger()` and cannot load without it. Payments already recorded stay confirmed |
 | December 2026 hardening: clients can no longer insert friendships, group members, invites, expenses, splits or payers directly, nor change `profiles.email`, `groups.created_by` or `group_members.role`; settlements must be between people who split; the picture buckets show only pictures you could already see | `./scripts/db apply`, then `./scripts/db audit` and `./scripts/db attack`. The app already used the RPCs for all of it, so nothing in it changes. If the apply prints a notice about the buckets, set both to 1 MB and `image/jpeg, image/png, image/webp` under Storage |
 | The `receipts` bucket is gone — receipts are read on the device and the image is discarded | `./scripts/db empty-receipts`, then delete the bucket in the dashboard. [Details](#deleting-the-old-receipts-bucket) — Supabase refuses to let SQL delete a bucket |

@@ -72,7 +72,7 @@ console.log('\n--- columns ---');
 const badColumns = [];
 const constants = Object.fromEntries([...app.matchAll(/const (\w*COLUMNS)\s*=\s*((?:\s*'[^']*'\s*\+?)+)/g)]
   .map((m) => [m[1], [...m[2].matchAll(/'([^']*)'/g)].map((x) => x[1]).join('')]));
-const COLUMNS_IN = { EXPENSE_COLUMNS: 'expenses', PROFILE_COLUMNS: 'profiles', COLUMNS: 'recurring_expenses' };
+const COLUMNS_IN = { EXPENSE_COLUMNS: 'expenses', COLUMNS: 'recurring_expenses' };
 const outer = (list) => list.replace(/\w+\([^)]*\)/g, '').split(',').map((c) => c.trim()).filter((c) => c && c !== '*');
 for (const [name, list] of Object.entries(constants)) {
   if (!COLUMNS_IN[name]) badColumns.push('unknown list ' + name);
@@ -85,10 +85,11 @@ for (const m of app.matchAll(/\bfrom\('(\w+)'\)\s*\.select\('([^']*)'/g)) {
   for (const c of outer(m[2])) if (!tables[m[1]].includes(c)) badColumns.push(m[1] + '.' + c);
 }
 check(reads + ' selects and ' + Object.keys(constants).length + ' column lists, all real', reads < 10 ? ['found only ' + reads] : badColumns);
-const wanted = [...files[join('src', 'lib', 'auth.tsx')].matchAll(/PROFILE_COLUMNS =\s*'([^']*)'/g)][0][1];
+const mine = schema.match(/function public\.my_profile\(\)[\s\S]*?\$\$;/)[0];
+const wanted = [...mine.matchAll(/'(\w+)', p\.\w+/g)].map((m) => m[1]);
 const read = new Set([...app.matchAll(/\bprofile\??\.([a-z_]+)/g)].map((m) => m[1]).filter((c) => tables.profiles.includes(c)));
 // One left out reads as undefined, which looks like "never set".
-check('every profile column the app reads is selected', [...read].filter((c) => !outer(wanted).includes(c) && c !== 'created_at'));
+check('every profile column the app reads comes from my_profile()', wanted.length < 10 ? ['found only ' + wanted.length] : [...read].filter((c) => !wanted.includes(c) && c !== 'created_at'));
 
 console.log('\n--- notifications ---');
 const settings = files[join('src', 'features', 'notifications', 'NotificationSettings.tsx')];

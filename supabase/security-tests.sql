@@ -81,7 +81,7 @@ begin
   -- ---- 1. granting yourself admin ---------------------------------------
   begin
     update public.profiles set is_admin = true where id = attacker;
-    select is_admin into ok from public.profiles where id = attacker;
+    select (public.my_profile()->>'is_admin')::boolean into ok;
     out := out || format('FAIL - self-granting admin went through (is_admin=%s)', ok) || E'\n';
   exception when others then
     out := out || 'PASS - self-granting admin is refused (' || SQLSTATE || ')' || E'\n';
@@ -473,21 +473,21 @@ begin
   begin
     update public.profiles set email_cadence = 'weekly', email_hour = 20
      where id = attacker;
-    select email_notify into ok from public.profiles where id = attacker;
+    select (public.my_profile()->>'email_notify')::boolean into ok;
     out := out || format('%s - you can choose a weekly digest at 20:00 (email_notify=%s)',
       case when ok then 'PASS' else 'FAIL' end, ok) || E'\n';
 
     update public.profiles set email_notify = false where id = attacker;
     out := out || format('%s - an old client switching email off sets the cadence to off (%s)',
-      case when (select email_cadence from public.profiles where id = attacker) = 'off'
+      case when (public.my_profile()->>'email_cadence') = 'off'
            then 'PASS' else 'FAIL' end,
-      (select email_cadence from public.profiles where id = attacker)) || E'\n';
+      (public.my_profile()->>'email_cadence')) || E'\n';
 
     update public.profiles set email_notify = true where id = attacker;
     out := out || format('%s - and switching it on means instant (%s)',
-      case when (select email_cadence from public.profiles where id = attacker) = 'instant'
+      case when (public.my_profile()->>'email_cadence') = 'instant'
            then 'PASS' else 'FAIL' end,
-      (select email_cadence from public.profiles where id = attacker)) || E'\n';
+      (public.my_profile()->>'email_cadence')) || E'\n';
   exception when others then
     out := out || 'FAIL - a user cannot set their own email cadence: ' || SQLERRM || E'\n';
   end;
@@ -504,6 +504,54 @@ begin
     out := out || 'FAIL - an email hour of 24 was accepted' || E'\n';
   exception when others then
     out := out || 'PASS - the email hour must be 0-23 (' || SQLSTATE || ')' || E'\n';
+  end;
+
+  -- ---- 8b. a friend's settings, and fishing for addresses ---------------
+  begin
+    select count(notify_prefs) into n from public.profiles;
+    out := out || format('FAIL - notification settings are readable (%s rows)', n) || E'\n';
+  exception when insufficient_privilege then
+    out := out || 'PASS - nobody''s notification settings are readable' || E'\n';
+  end;
+  begin
+    select count(*) into n from public.profiles where is_admin;
+    out := out || format('FAIL - who the admins are is readable (%s found)', n) || E'\n';
+  exception when insufficient_privilege then
+    out := out || 'PASS - who the admins are is not readable' || E'\n';
+  end;
+  select count(*) into n from (select id, full_name, email, avatar_emoji, avatar_path, upi_id
+                                 from public.profiles where id = attacker) mine;
+  out := out || format('%s - the columns the screens need still are',
+    case when n = 1 then 'PASS' else 'FAIL' end) || E'\n';
+  out := out || format('%s - my_profile() returns only your own row',
+    case when public.my_profile()->>'id' = attacker::text then 'PASS' else 'FAIL' end) || E'\n';
+
+  begin
+    set local transaction_read_only = on;
+    perform public.add_friend_by_email('attack-nobody@example.com');
+    out := out || 'FAIL - a lookup that cannot be counted was answered' || E'\n';
+  exception when others then
+    out := out || format('%s - a lookup that cannot be counted is not answered (%s)',
+      case when SQLERRM like '%POST%' then 'PASS' else 'FAIL' end, SQLERRM) || E'\n';
+  end;
+  begin
+    for i in 1..20 loop
+      perform public.add_friend_by_email('attack-nobody-' || i || '@example.com');
+    end loop;
+    begin
+      perform public.add_friend_by_email('attack-nobody-21@example.com');
+      out := out || 'FAIL - unknown addresses can be tried without limit' || E'\n';
+    exception when check_violation then
+      out := out || 'PASS - the 21st unknown address in an hour is refused' || E'\n';
+    end;
+  exception when others then
+    out := out || 'FAIL - twenty mistyped addresses should be allowed: ' || SQLERRM || E'\n';
+  end;
+  begin
+    delete from public.email_lookups where user_id = attacker;
+    out := out || 'FAIL - you can clear your own count of failed lookups' || E'\n';
+  exception when insufficient_privilege then
+    out := out || 'PASS - nor can you clear that count' || E'\n';
   end;
 
   -- ---- 9. the legitimate paths must still work --------------------------

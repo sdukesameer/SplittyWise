@@ -19,7 +19,9 @@ with expected_tables(name) as (
          ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit'),
          ('error_reports'),('test_signup_passes'),
          -- Which digests have been sent. Server only.
-         ('notification_log')
+         ('notification_log'),
+         -- How many addresses somebody has looked up. Server only.
+         ('email_lookups')
 ),
 
 -- The admin tables no client may write to, whatever role it holds. Writes
@@ -28,7 +30,7 @@ with expected_tables(name) as (
 -- hand a signed-in user the ability to unban themselves.
 admin_tables(name) as (
   values ('app_settings'),('banned_emails'),('allowed_emails'),('admin_audit'),
-         ('test_signup_passes'),('notification_log')
+         ('test_signup_passes'),('notification_log'),('email_lookups')
 ),
 
 -- 1. Row level security on every table. A single false here means any
@@ -49,7 +51,7 @@ present as (
   select
     'every expected table exists' as check,
     case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
-    coalesce(string_agg(e.name, ', '), 'all 24 present') as detail
+    coalesce(string_agg(e.name, ', '), 'all 25 present') as detail
   from expected_tables e
   where not exists (
     select 1 from pg_tables t
@@ -382,6 +384,18 @@ locked_columns as (
   from (values ('profiles', 'email'), ('profiles', 'is_admin'),
                ('groups', 'created_by'), ('group_members', 'role')) v(t, c)
   where has_column_privilege('authenticated', 'public.' || t, c, 'UPDATE')
+),
+
+-- 18. The same for reading: a friend's row is visible, their settings are not.
+private_columns as (
+  select
+    'a friend''s settings and admin flag are not readable' as check,
+    case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
+    coalesce(string_agg(a.attname, ', '), 'none readable') as detail
+  from pg_attribute a
+  where a.attrelid = 'public.profiles'::regclass and a.attnum > 0 and not a.attisdropped
+    and a.attname not in ('id', 'full_name', 'email', 'avatar_emoji', 'avatar_path', 'upi_id')
+    and has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT')
 )
 
 select * from rls
@@ -405,7 +419,8 @@ union all select * from admin_writes
 union all select * from admin_flag
 union all select * from admin_checked
 union all select * from rpc_only
-union all select * from locked_columns;
+union all select * from locked_columns
+union all select * from private_columns;
 
 -- ---------------------------------------------------------------------------
 --  If check 8 or 9 ever fails, run this in the dashboard to see which rows.

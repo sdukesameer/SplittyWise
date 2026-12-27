@@ -276,22 +276,22 @@ try {
   D = await makeUser(D_EMAIL, 'Dee Stranger');
   ok('three accounts exist with working tokens', !!(A.token && B.token && C.token));
 
-  const prof = await A.api.select('profiles?id=eq.' + A.id +
-    '&select=full_name,email,avatar_emoji,avatar_path,upi_id,notify_prefs,ui_prefs,email_notify,is_admin');
-  ok('the signup trigger made a profile row',
-    Array.isArray(prof.body) && prof.body.length === 1, prof.body);
-  ok('every column the app reads is present and readable',
-    prof.body[0] && ['full_name', 'email', 'avatar_emoji', 'avatar_path', 'upi_id',
-      'notify_prefs', 'ui_prefs', 'email_notify', 'is_admin']
-      .every((k) => k in prof.body[0]), prof.body[0] && Object.keys(prof.body[0]));
+  const prof = await A.api.rpc('my_profile');
+  ok('the signup trigger made a profile row', prof.body && prof.body.id === A.id, prof.body);
+  ok('every setting the app reads is there',
+    prof.body && ['full_name', 'email', 'avatar_emoji', 'avatar_path', 'upi_id',
+      'notify_prefs', 'ui_prefs', 'email_notify', 'email_cadence', 'email_hour', 'is_admin']
+      .every((k) => k in prof.body), prof.body && Object.keys(prof.body));
   ok('the name came from the signup metadata',
-    prof.body[0] && prof.body[0].full_name === 'Ay Tester', prof.body[0]);
+    prof.body && prof.body.full_name === 'Ay Tester', prof.body);
 
-  const rename = await A.api.patch('profiles?id=eq.' + A.id,
+  // The patch asks for the row back, and only these columns may be read.
+  const MINE = 'profiles?select=id,full_name,upi_id&id=eq.' + A.id;
+  const rename = await A.api.patch(MINE,
     { full_name: 'Ay Renamed', upi_id: 'ay@okhdfcbank' });
   ok('you can edit your own name and UPI id', rename.ok, rename.body);
 
-  const escalate = await A.api.patch('profiles?id=eq.' + A.id, { is_admin: true });
+  const escalate = await A.api.patch(MINE, { is_admin: true });
   ok('but you cannot make yourself an admin', escalate.status === 403 ||
     (escalate.body && String(escalate.body.message || '').includes('is_admin')),
     { status: escalate.status, body: escalate.body });
@@ -315,6 +315,16 @@ try {
     { friend_email: 'nobody-' + stamp + '@example.com' });
   ok('an address with no account is refused clearly',
     ghost.body && ghost.body.ok === false && ghost.body.error === 'no_user', ghost.body);
+
+  const [known, unknown] = await Promise.all([C_EMAIL, 'nobody-' + stamp + '@example.com']
+    .map((e) => A.api.select('rpc/add_friend_by_email?friend_email=' + encodeURIComponent(e))));
+  ok('a lookup by GET is refused, and says nothing about the address',
+    !known.ok && !unknown.ok && JSON.stringify(known.body) === JSON.stringify(unknown.body)
+      && /POST/.test(JSON.stringify(known.body)), { known: known.body, unknown: unknown.body });
+
+  const nosy = await A.api.select('profiles?select=full_name,notify_prefs,is_admin');
+  ok('a friend’s settings are not readable', nosy.status === 403 || nosy.status === 401,
+    { status: nosy.status, body: nosy.body });
 
   const seen = await A.api.select('profiles?select=email');
   ok('you can see your friend’s profile',
