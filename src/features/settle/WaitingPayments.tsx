@@ -46,13 +46,13 @@ function Waiting({ b, showGroups }: { b: PaymentBatch; showGroups: boolean }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">
-            {incoming ? `${person(b.from).full_name} says they paid you` : `${outgoing ? 'You' : person(b.from).full_name} paid ${person(b.to).full_name}`}
+            {incoming ? `${person(b.from).full_name} says they paid you` : `${outgoing ? 'You' : person(b.from).full_name} paid ${person(b.to).full_name}`}{' '}
+            <Money paise={b.total} className="whitespace-nowrap" />
           </span>
           <span className="block text-xs text-ink-3">
             {incoming ? 'It counts once you confirm it' : queued ? 'Not synced yet' : `Counts once ${firstName(b.to)} confirms`}
           </span>
         </span>
-        <Money paise={b.total} className="shrink-0 font-medium" />
       </div>
       {showGroups && <GroupParts className="mt-2 pl-13" parts={b.rows.map((s) => ({ groupId: s.group_id, paise: toPaise(s.amount) }))} />}
       {incoming && (

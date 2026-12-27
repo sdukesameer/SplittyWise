@@ -77,7 +77,7 @@ function GroupPage({ routeId }: { routeId: string }) {
             {g?.emoji ?? <Receipt className="size-5" />}
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-xl">{name}</h1>
+            <h1 className="line-clamp-3 text-xl">{name}</h1>
             {gid && (
               <p className={cn('text-sm', quiet)}>
                 {memberIds.length} {memberIds.length === 1 ? 'person' : 'people'}
@@ -223,7 +223,7 @@ function BalancesPane({ gid, summary, me }: { gid: Uuid | null; summary: GroupSu
             <>
               <Avatar id={id} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{person(id).full_name}</span>
+                <span className="line-clamp-2 font-medium">{person(id).full_name}</span>
                 {id !== me && v !== 0 && <span className="block text-xs text-ink-3">Tap to settle or remind</span>}
               </span>
               <Balance net={v} owed={id === me ? 'are owed' : 'is owed'} owe={id === me ? 'owe' : 'owes'} />
@@ -249,7 +249,7 @@ function BalancesPane({ gid, summary, me }: { gid: Uuid | null; summary: GroupSu
               <div key={`${p.from}|${p.to}`} className="flex items-center gap-3 px-4 py-3">
                 <Avatar id={p.from} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">
+                  <span className="line-clamp-2 font-medium">
                     {person(p.from).full_name} paid {p.to === me ? 'you' : person(p.to).full_name}
                   </span>
                   {p.count > 1 && <span className="block text-xs text-ink-3">{p.count} payments</span>}

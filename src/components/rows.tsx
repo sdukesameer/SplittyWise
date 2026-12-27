@@ -48,7 +48,8 @@ export function LedgerRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 font-medium break-words">{title}</span>
-        <span className="block truncate text-xs text-ink-3">
+        {/* Wraps rather than ends in "…": it ends with an amount. */}
+        <span className="line-clamp-2 text-xs text-ink-3">
           {pending && <span className="mr-1.5 rounded bg-warn/10 px-1.5 py-0.5 text-warn">not synced</span>}
           {sub}
         </span>

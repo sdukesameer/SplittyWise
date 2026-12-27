@@ -136,7 +136,8 @@ export function MoneyField({
   const [typing, setTyping] = useState<string | null>(null)
   const shown = typing !== null && parseAmount(typing) === paise ? typing : paise ? rupees(paise) : ''
   return (
-    <span className="flex w-28 items-center gap-1 rounded-md border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60">
+    // In lakhs a figure needs more room: its end must not slide out of sight.
+    <span className={cn('flex shrink-0 items-center gap-1 rounded-md', paise >= 100_000_00 ? 'w-34' : 'w-28', 'border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60')}>
       <span className="text-sm text-ink-3">{prefix}</span>
       <input
         className="num w-full min-w-0 bg-transparent text-right outline-none focus-visible:outline-none"

@@ -123,7 +123,7 @@ export default function Home() {
                   <button
                     type="button"
                     aria-expanded={showSettled}
-                    className="mb-2 flex w-full items-center gap-1.5 px-1 text-sm font-medium text-ink-3 hover:text-ink-2"
+                    className="mb-1 flex w-full items-center gap-1.5 px-1 py-2 text-sm font-medium text-ink-3 hover:text-ink-2"
                     onClick={() => {
                       writeDevicePref('showSettledFriends', !showSettled)
                       setShowSettled(!showSettled)
@@ -172,7 +172,7 @@ function FriendRow({ id, bucket }: { id: Uuid; bucket: FriendNet }) {
     <Link to={`/friends/${id}`} className="block px-4 py-3 transition-colors hover:bg-surface-2">
       <span className="flex items-center gap-3">
         <Avatar id={id} />
-        <span className="min-w-0 flex-1 truncate font-medium">{p.full_name}</span>
+        <span className="line-clamp-2 min-w-0 flex-1 font-medium">{p.full_name}</span>
         <Trend id={id} />
         <Balance net={bucket.net} />
       </span>

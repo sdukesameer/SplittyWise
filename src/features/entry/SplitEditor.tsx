@@ -73,7 +73,7 @@ export function SplitEditor({ f, set }: { f: FormState; set: (next: FormState) =
 
 function PersonRow({ id, f, set, amount, name }: { id: Uuid; f: FormState; set: (next: FormState) => void; amount: number; name: string }) {
   const label = (
-    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+    <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium">
       {name}
       {!f.payers && id === f.payerId && <span className="font-normal text-ink-3"> · paid</span>}
       {!!f.payers?.[id] && <span className="font-normal text-ink-3"> · paid {money(f.payers[id])}</span>}
@@ -101,8 +101,11 @@ function PersonRow({ id, f, set, amount, name }: { id: Uuid; f: FormState; set: 
   return (
     <div className={row}>
       <Avatar id={id} size="sm" />
-      {label}
-      {f.mode !== 'exact' && <Money paise={amount} className="text-sm text-ink-3" />}
+      {/* Under the name: beside it, a small phone has no room left for either. */}
+      <span className="flex min-w-0 flex-1 flex-col">
+        {label}
+        {f.mode !== 'exact' && <Money paise={amount} className="text-xs text-ink-3" />}
+      </span>
       {f.mode === 'exact' && <MoneyField paise={f.exact[id] ?? 0} label={`Amount for ${name}`} onPaise={(v, blank) => set(withFigure(f, id, v, blank))} />}
       {f.mode === 'adjust' && <MoneyField prefix="+₹" paise={f.adjust[id] ?? 0} label={`Extra for ${name}`} onPaise={(v, blank) => set(withFigure(f, id, v, blank))} />}
       {f.mode === 'percent' && (
@@ -119,7 +122,7 @@ function NumberField({ value, max, decimals, suffix, label, onValue }: { value: 
   const read = (t: string) => Math.min(max, (decimals ? parseFloat(t) : parseInt(t, 10)) || 0)
   const shown = typing !== null && read(typing) === (value ?? 0) ? typing : value ? String(value) : ''
   return (
-    <span className="flex w-20 items-center gap-1 rounded-md border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60">
+    <span className="flex w-24 shrink-0 items-center gap-1 rounded-md border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60">
       <input
         className="num w-full min-w-0 bg-transparent text-right outline-none focus-visible:outline-none"
         type="text"

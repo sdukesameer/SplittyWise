@@ -25,7 +25,7 @@ function PickRow({ on, onClick, face, title, sub }: { on: boolean; onClick: () =
     <button type="button" role="checkbox" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-2">
       {face}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{title}</span>
+        <span className="line-clamp-2 font-medium">{title}</span>
         {sub && <span className="block truncate text-xs text-ink-3">{sub}</span>}
       </span>
       <Tick on={on} />
@@ -62,7 +62,7 @@ export function TargetSheet({ f, set, onClose }: PickerProps) {
       title="Split with"
       footer={
         <Button className="w-full" onClick={done}>
-          {groupId ? `Everyone in ${L.groups[groupId]?.name}` : chosen.length ? `You and ${chosen.length} ${chosen.length === 1 ? 'other' : 'others'}` : 'Just you'}
+          <span className="truncate">{groupId ? `Everyone in ${L.groups[groupId]?.name}` : chosen.length ? `You and ${chosen.length} ${chosen.length === 1 ? 'other' : 'others'}` : 'Just you'}</span>
         </Button>
       }
     >
@@ -157,7 +157,7 @@ export function PayerSheet({ f, set, onClose }: PickerProps) {
         {f.people.map((id) => (
           <div key={id} className="flex items-center gap-3 px-4 py-2.5">
             <Avatar id={id} size="sm" />
-            <span className="min-w-0 flex-1 truncate font-medium">{name(id)}</span>
+            <span className="line-clamp-2 min-w-0 flex-1 font-medium">{name(id)}</span>
             <MoneyField paise={amounts[id] ?? 0} label={`Paid by ${name(id)}`} onPaise={(v) => setAmounts({ ...amounts, [id]: v })} />
           </div>
         ))}

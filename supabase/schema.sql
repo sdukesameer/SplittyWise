@@ -580,6 +580,18 @@ create policy profiles_update on public.profiles
   for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
+-- Your own row, with its settings.
+create or replace function public.my_profile()
+returns json language sql security definer stable set search_path = '' as $$
+  select json_build_object(
+    'id', p.id, 'full_name', p.full_name, 'email', p.email,
+    'avatar_emoji', p.avatar_emoji, 'avatar_path', p.avatar_path,
+    'upi_id', p.upi_id, 'notify_prefs', p.notify_prefs, 'ui_prefs', p.ui_prefs,
+    'email_notify', p.email_notify, 'email_cadence', p.email_cadence,
+    'email_hour', p.email_hour, 'is_admin', p.is_admin)
+  from public.profiles p where p.id = auth.uid();
+$$;
+
 -- RLS is row-level, so the policy above let you rewrite EVERY column of your
 -- own row — `email` included. notify-email.mjs mails profiles.email, so
 -- pointing it at somebody else's address and switching email_notify on made
@@ -4720,6 +4732,7 @@ begin
   end loop;
 end $$;
 
+grant execute on function public.my_profile()                           to authenticated;
 grant execute on function public.add_friend_by_email(text)              to authenticated;
 grant execute on function public.add_group_peer_as_friend(uuid, uuid)    to authenticated;
 grant execute on function public.create_group(text, text, text)         to authenticated;

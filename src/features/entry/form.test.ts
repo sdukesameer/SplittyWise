@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Expense, Ledger } from '@/domain/types'
 import type { ExpenseTemplate } from '@/domain/templates'
-import { blankForm, fromExpense, splitOf, toArgs, withFigure, withFriends, withGroup, withMode, withPayers, withPreset, withSuggestion, withTemplate } from './form'
+import { asPercent, blankForm, fromExpense, splitOf, toArgs, withFigure, withFriends, withGroup, withMode, withPayers, withPreset, withSuggestion, withTemplate } from './form'
 
 const expense = (over: Partial<Expense>): Expense => ({
   id: 'e1', group_id: null, payer_id: 'me', amount: '90.00', description: 'Dinner', emoji: '🍕', category: 'Food', split_mode: 'equal',
@@ -93,6 +93,33 @@ describe('editing', () => {
     const sent = toArgs(fromExpense(expense({}), 'me'), L)
     expect('args' in sent && 'p_items' in sent.args).toBe(false)
     expect('args' in sent && sent.args.p_expense_id).toBe('e1')
+  })
+})
+
+describe('percentages', () => {
+  it('three equal shares come to exactly 100, and can be saved', () => {
+    const f = withMode(start(), L, 'percent')
+    expect(f.percent).toEqual({ me: 33.34, a: 33.33, b: 33.33 })
+    expect('args' in toArgs(f, L)).toBe(true)
+  })
+  it('gives the odd hundredth to the largest share', () => {
+    expect(asPercent({ me: 100, a: 100, b: 400 }, 600)).toEqual({ me: 16.67, a: 16.67, b: 66.66 })
+  })
+  it('leaves shares that do not cover the total as they are', () => {
+    expect(asPercent({ me: 100, a: 0 }, 400)).toEqual({ me: 25, a: 0 })
+    expect(asPercent({}, 400)).toEqual({})
+  })
+})
+
+describe('changing how it is split', () => {
+  it('does not charge somebody who was just unticked', () => {
+    const saved = fromExpense(expense({ split_mode: 'equal' }), 'me')
+    const off = { ...saved, included: { ...saved.included, a: false } }
+    for (const mode of ['percent', 'shares'] as const) expect(splitOf(withMode(off, L, mode), L).byUser.a ?? 0).toBe(0)
+  })
+  it('brings back what was typed while the same people are in', () => {
+    const typed = { ...withMode(start(), L, 'percent'), percent: { me: 50, a: 30, b: 20 } }
+    expect(withMode(withMode(typed, L, 'equal'), L, 'percent').percent).toEqual({ me: 50, a: 30, b: 20 })
   })
 })
 

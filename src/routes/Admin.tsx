@@ -10,7 +10,7 @@ import { toast } from '@/lib/toast'
 import { timeAgo } from '@/lib/today'
 import { money, toPaise } from '@/domain/money'
 import { SettingRow, SettingsSection } from '@/components/Section'
-import { Button, Empty, Field, Segmented, Sheet, Spinner, Switch } from '@/components/ui'
+import { Button, Empty, Field, Figure, Segmented, Sheet, Spinner, Switch } from '@/components/ui'
 
 /* Two kinds of operation. Reads and most writes go to the admin_* functions
    in Postgres as yourself: each checks is_admin on its first line, so hiding
@@ -164,11 +164,11 @@ function Overview() {
   const { data: s, error } = useStats()
   if (error) return <Failed error={error} />
   if (!s) return <Loading />
-  const tiles: { k: string; v: string; note: string; warn?: boolean }[] = [
+  const tiles: { k: string; v: string | number; note: string; warn?: boolean }[] = [
     { k: 'People', v: n(s.users), note: `${n(s.admins)} ${s.admins === 1 ? 'admin' : 'admins'}` },
     { k: 'Active this week', v: n(s.active_7d), note: `${n(s.active_30d)} this month` },
     { k: 'Expenses', v: n(s.expenses), note: `${n(s.expenses_binned)} in trash` },
-    { k: 'Total recorded', v: money(s.volume_paise), note: 'across every expense' },
+    { k: 'Total recorded', v: s.volume_paise, note: 'across every expense' },
     { k: 'Groups', v: n(s.groups), note: `${n(s.groups_reminding)} with a settle-up day` },
     { k: 'Payments', v: n(s.settlements), note: `${money(s.settled_paise)} settled` },
     { k: 'Failures today', v: n(s.errors_24h), note: `${n(s.errors_total)} on record`, warn: s.errors_24h > 0 },
@@ -181,7 +181,7 @@ function Overview() {
         {tiles.map((t) => (
           <div key={t.k} className={cn('card p-4', t.warn && 'border-bad/40')}>
             <p className="text-xs text-ink-3">{t.k}</p>
-            <p className={cn('mt-1 truncate text-xl font-medium', t.warn && 'text-bad')}>{t.v}</p>
+            <Figure value={t.v} className={cn(t.warn && 'text-bad')} />
             <p className="mt-0.5 text-xs text-ink-3">{t.note}</p>
           </div>
         ))}

@@ -135,6 +135,20 @@ step('sign in', async () => {
   await ctx.close()
 })
 
+/* A first visit keeps its page ---------------------------------------------- */
+step('first visit', async () => {
+  const { page, ctx } = await newPage()
+  await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('input[type=email]')
+  await page.evaluate(() => (globalThis.__samePage = true))
+  await page.type('input[type=email]', 'asha@example.com')
+  await page.waitForFunction(() => navigator.serviceWorker.controller, { timeout: 10000 }).catch(() => {})
+  await sleep(700)
+  const now = await page.evaluate(() => ({ controlled: !!navigator.serviceWorker.controller, same: !!globalThis.__samePage, email: document.querySelector('input[type=email]')?.value })).catch((e) => ({ error: e.message }))
+  check('the offline worker takes over without reloading a new visitor’s page', now.controlled && now.same && now.email === 'asha@example.com', JSON.stringify(now))
+  await ctx.close()
+})
+
 /* 2. Adding an expense changes the balance, and markup stays text ------------- */
 step('add an expense', async () => {
   const { page, ctx } = await newPage()
@@ -634,6 +648,71 @@ const contrasts = (page) =>
     read(document.querySelector('.bill'), 'bill', ['paper'], [])
     return low
   })
+
+/* Long names, amounts in lakhs, the narrowest phone ---------------------------- */
+step('worst case data', async () => {
+  const { page, ctx } = await newPage({ mobile: true })
+  await page.setViewport({ width: 320, height: 640, isMobile: true, hasTouch: true })
+  await page.evaluateOnNewDocument(() => {
+    sessionStorage.setItem('mock:signedin', '1')
+    let state
+    Object.defineProperty(globalThis, '__mock', {
+      get: () => state,
+      set(s) {
+        state = s
+        s.profiles[1].full_name = 'Aleksandra Wiśniewska-Kowalczyk'
+        s.groups[0].name = 'Koramangala 4th Block Flat 4B Society Maintenance & Groceries'
+        const e = s.expenses[0]
+        e.amount = e.expense_payers[0].amount = '1284567.89'
+        e.description = 'Security deposit and three months advance rent for the new flat'
+        e.expense_splits.forEach((x, i) => (x.amount = i ? '428189.30' : '428189.29'))
+        s.recurring_expenses[0].amount = '1284567.89'
+        s.settlements.unshift({ ...s.settlements[0], id: '00000000-0000-4000-8000-000000009001', amount: '123456.78', confirmed_at: null })
+      },
+    })
+  })
+  /** Amounts with their end cut off or outside the screen. A rail may scroll. */
+  const cut = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.money, .money *')]
+        .filter((e) => e.offsetParent && !e.closest('.rail'))
+        .filter((e) => {
+          const range = document.createRange()
+          range.selectNodeContents(e)
+          const r = range.getBoundingClientRect()
+          if (r.right > innerWidth + 1) return true
+          for (let box = e; box && box !== document.body; box = box.parentElement) if (getComputedStyle(box).overflowX === 'hidden' && r.right > box.getBoundingClientRect().right + 1) return true
+          return false
+        })
+        .map((e) => e.textContent),
+    )
+  const RAVI = '/friends/00000000-0000-4000-8000-000000000002'
+  for (const r of ['/', '/groups', FLAT, FLAT + '/settings', RAVI, '/expense/00000000-0000-4000-8000-000000000200', '/insights', '/recurring', '/admin']) {
+    await page.goto(BASE + r, { waitUntil: 'networkidle0' })
+    await sees(page, /₹/)
+    const bad = await cut()
+    check(`${r}: no amount is cut off at 320px`, !bad.length, bad.slice(0, 4).join(', '))
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    check(`${r}: no sideways scroll at 320px`, over <= 1, `${over}px`)
+  }
+
+  await page.goto(BASE + FLAT, { waitUntil: 'networkidle0' })
+  await clickText(page, 'main button', /^Add expense$/)
+  await page.waitForSelector('[role=dialog] input[aria-label=Description]')
+  await sleep(400)
+  await page.type('[role=dialog] input[aria-label=Description]', 'Gas')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('1284567.89')
+  for (const mode of ['Exact', 'Percent']) {
+    await clickText(page, '[role=dialog] button', new RegExp(`^${mode}$`))
+    await sleep(150)
+    const hidden = await page.$$eval('[role=dialog] input[aria-label*=" for "]', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.value))
+    check(`${mode}: each person’s figure fits its box`, !hidden.length, hidden.join(', '))
+  }
+  check('three equal percentages add up to 100', /Adds up/.test(await page.$eval('[role=dialog]', (d) => d.innerText)))
+  clean(page, 'worst case data')
+  await ctx.close()
+})
 
 step('the look', async () => {
   const built = readdirSync(join(ROOT, 'assets')).filter((f) => /\.(css|js)$/.test(f)).map((f) => readFileSync(join(ROOT, 'assets', f), 'utf8')).join('\n')

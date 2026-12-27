@@ -279,6 +279,7 @@ const FUNCTIONS: Record<string, (a: Row) => any> = {
   },
   add_friend_by_email: () => ({ ok: false, error: 'not_found' }),
   create_invite: () => ({ ok: true, token: 'mocktoken' }),
+  my_profile: () => structuredClone(state.profiles.find((p) => p.id === ME)),
   nudge: () => ({ ok: true }),
   mark_all_notifications_read: () => state.notifications.forEach((n) => (n.is_read = true)),
   run_due_recurring: () => ({ posted: 0, failed: 0 }),

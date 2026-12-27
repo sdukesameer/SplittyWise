@@ -69,6 +69,18 @@ export function initPwa() {
   })
 
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+  // Listened for from the start, so no takeover is missed. The first worker
+  // taking over a page that had none is not an update: reloading then wiped
+  // whatever a new visitor had started typing.
+  let controlled = !!navigator.serviceWorker.controller
+  let reloading = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (controlled && !reloading) {
+      reloading = true
+      window.location.reload()
+    }
+    controlled = true
+  })
   window.addEventListener('load', async () => {
     try {
       const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
@@ -88,12 +100,6 @@ export function initPwa() {
       reg.addEventListener('updatefound', () => track(reg.installing))
       // An installed app can stay open for days: look for a deploy hourly.
       setInterval(() => reg.update().catch(() => undefined), 60 * 60 * 1000)
-      let reloading = false
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (reloading) return
-        reloading = true
-        window.location.reload()
-      })
     } catch {
       /* not fatal: the app works without a worker, just not offline */
     }

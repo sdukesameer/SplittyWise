@@ -72,7 +72,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40', checked ? 'bg-brand' : 'bg-surface-3')}
+      className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] disabled:opacity-40", checked ? 'bg-brand' : 'bg-surface-3')}
     >
       <span className={cn('absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform ', checked && 'translate-x-5')} />
     </button>
@@ -196,6 +196,19 @@ export function Notice({ tone = 'info', children, className }: { tone?: 'info' |
 /** An amount that privacy mode can blur. Signs are said in words, not shown. */
 export function Money({ paise, className }: { paise: number; className?: string }) {
   return <span className={cn('money num', className)}>{money(paise)}</span>
+}
+
+/** The figure on a tile: words, or an amount in paise. An amount is sized to
+ *  fit half a phone, because one with its end cut off is a wrong one. */
+export function Figure({ value, className }: { value: number | string; className?: string }) {
+  const amount = typeof value === 'number'
+  return (
+    <div className="@container mt-1 flex h-7 items-center">
+      <p className={cn('truncate text-xl font-medium', className)} style={amount ? { fontSize: `clamp(0.7rem, ${(166 / money(value).length).toFixed(1)}cqw, 1.25rem)` } : undefined}>
+        {amount ? <Money paise={value} /> : value}
+      </p>
+    </div>
+  )
 }
 
 /** A balance from my side: words as well as colour, since colour alone is not

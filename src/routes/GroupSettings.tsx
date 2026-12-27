@@ -131,7 +131,7 @@ function Settings({ g }: { g: Group }) {
             <div key={id} className="flex items-center gap-3 px-1 py-2.5">
               <Avatar id={id} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{person(id).full_name}</span>
+                <span className="line-clamp-2 font-medium">{person(id).full_name}</span>
                 <span className="block truncate text-xs text-ink-3">{person(id).email}</span>
               </span>
               <Balance net={summary.nets[id] ?? 0} owed={id === me ? 'are owed' : 'is owed'} owe={id === me ? 'owe' : 'owes'} />

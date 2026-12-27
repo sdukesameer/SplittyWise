@@ -109,7 +109,7 @@ function FriendPage({ id }: { id: string }) {
               Remind
             </Button>
           )}
-          <Button variant="secondary" icon={<Plus className="size-4" />} onClick={() => openAdd({ friendId: id })}>
+          <Button variant="secondary" className="whitespace-nowrap" icon={<Plus className="size-4 max-[359px]:hidden" />} onClick={() => openAdd({ friendId: id })}>
             Add expense
           </Button>
         </div>

@@ -108,15 +108,26 @@ function everyoneOn(e: Expense, me: Uuid): Uuid[] {
   return [...new Set([me, ...Object.keys(paidMap(e)), ...e.expense_splits.map((s) => s.user_id)])]
 }
 
+/** Shares as percentages that come to exactly 100. Rounded one by one, three
+ *  equal shares are 33.33 each: 99.99, which cannot be saved. The odd
+ *  hundredth goes to the largest. */
+export function asPercent(shares: Record<Uuid, Paise>, total: Paise): Record<Uuid, number> {
+  const ids = Object.keys(shares)
+  if (!total || !ids.length) return {}
+  const points = Object.fromEntries(ids.map((id) => [id, Math.round((shares[id] / total) * 10000)]))
+  const largest = ids.reduce((a, b) => (shares[b] > shares[a] ? b : a))
+  // Only the rounding: shares that never covered the total are left alone.
+  if (ids.reduce((t, id) => t + shares[id], 0) === total) points[largest] += 10000 - ids.reduce((t, id) => t + points[id], 0)
+  return Object.fromEntries(ids.map((id) => [id, points[id] / 100]))
+}
+
 export function fromExpense(e: Expense, me: Uuid): FormState {
   const total = toPaise(e.amount)
   const people = everyoneOn(e, me)
   const exact: Record<Uuid, Paise> = {}
-  const percent: Record<Uuid, number> = {}
   const included: Record<Uuid, boolean> = {}
   for (const s of e.expense_splits) {
     exact[s.user_id] = toPaise(s.amount)
-    percent[s.user_id] = total ? Math.round((toPaise(s.amount) / total) * 10000) / 100 : 0
   }
   // Absent counts as in, so whoever was left off is marked out: editing must
   // not quietly put them back and change everybody's share.
@@ -139,7 +150,7 @@ export function fromExpense(e: Expense, me: Uuid): FormState {
     mode: e.split_mode === 'shares' || e.split_mode === 'adjust' ? 'exact' : e.split_mode || 'equal',
     included,
     exact,
-    percent,
+    percent: asPercent(exact, total),
     note: e.notes ?? '',
     category: e.category && e.category !== 'general' ? e.category : null,
     items: Array.isArray(e.items) ? e.items : undefined,
@@ -165,9 +176,13 @@ export function withMode(f: FormState, L: Ledger, mode: SplitMode): FormState {
   const now = splitOf(f, L).byUser
   const next: FormState = { ...f, mode, autofilled: null }
   if (mode === 'exact') next.exact = Object.fromEntries(f.people.map((id) => [id, now[id] ?? 0]))
-  if (mode === 'percent' && f.amountPaise > 0 && !f.people.some((id) => f.percent[id]))
-    next.percent = Object.fromEntries(f.people.map((id) => [id, Math.round(((now[id] ?? 0) / f.amountPaise) * 10000) / 100]))
-  if (mode === 'shares' && !f.people.some((id) => f.shares[id])) next.shares = Object.fromEntries(f.people.map((id) => [id, 1]))
+  // Percentages and shares typed earlier come back, unless somebody has been
+  // left off or added since: they would be charged, or not, without a word.
+  const isIn = (id: Uuid) => (f.amountPaise > 0 ? (now[id] ?? 0) > 0 : f.included[id] !== false)
+  const fits = (figures: Record<Uuid, number>) => f.people.every((id) => (figures[id] ?? 0) > 0 === isIn(id))
+  if (mode === 'percent' && f.amountPaise > 0 && !fits(f.percent))
+    next.percent = asPercent(Object.fromEntries(f.people.map((id) => [id, now[id] ?? 0])), f.amountPaise)
+  if (mode === 'shares' && !fits(f.shares)) next.shares = Object.fromEntries(f.people.map((id) => [id, isIn(id) ? 1 : 0]))
   return next
 }
 

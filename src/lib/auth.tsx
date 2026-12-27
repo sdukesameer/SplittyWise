@@ -5,10 +5,8 @@ import { supabase } from './supabase'
 import { incoming } from './legacy-links'
 import type { Profile } from '@/domain/types'
 
-/** Every column the app reads off the profile. One left out reads as undefined,
- *  which is indistinguishable from "never set" — a saved photo once silently
- *  reverted on every reopen because its column was not selected. */
-export const PROFILE_COLUMNS =
+/** Before my_profile() exists in the database. Delete once it is applied. */
+const PROFILE_COLUMNS =
   'id, full_name, email, avatar_emoji, avatar_path, upi_id, notify_prefs, ui_prefs, email_notify, email_cadence, email_hour, is_admin'
 
 interface AuthState {
@@ -77,7 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const reloadProfile = useCallback(async () => {
     if (!userId) return false
-    const { data } = await supabase.from('profiles').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle()
+    // Your own row, with the settings only you need.
+    let { data, error } = await supabase.rpc('my_profile')
+    if (error?.code === 'PGRST202') ({ data, error } = await supabase.from('profiles').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle())
     if (data) setProfile(data as Profile)
     return !!data
   }, [userId])
@@ -99,9 +99,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [userId, reloadProfile])
 
+  const loaded = !!profile
   const saveProfile = useCallback(
     async (patch: Partial<Profile>) => {
       if (!userId) return 'Not signed in'
+      // Settings are saved as a whole. Before the old ones are here, one
+      // switch would be saved over all of them.
+      if (!loaded) return 'Your settings have not loaded yet. Try again in a moment.'
       setProfile((p) => (p ? { ...p, ...patch } : p))
       const { error } = await supabase
         .from('profiles')
@@ -114,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void qc.invalidateQueries({ queryKey: ['ledger'] })
       return null
     },
-    [userId, reloadProfile, qc],
+    [userId, loaded, reloadProfile, qc],
   )
 
   const passwordChanged = useCallback(() => setRecovery(false), [])

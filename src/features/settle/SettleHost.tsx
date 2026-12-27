@@ -143,7 +143,7 @@ function PaymentSheet({ target }: { target: Payment }) {
         />
         {iPay && <p className="text-xs text-ink-3">{first} is asked to confirm it. The balance changes when they do.</p>}
         <AmountInput text={text} onText={setText} onEnter={save} autoFocus label="Amount" />
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
           <Field label="Date">
             <input className="field" type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} />
           </Field>
@@ -261,7 +261,7 @@ function FriendSettle({ friendId }: { friendId: Uuid }) {
             onClick={() => openSettle({ kind: 'payment', friendId, groupId: x.groupId, amountPaise: Math.abs(x.amount), iPay: x.amount < 0 })}
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{x.label}</span>
+              <span className="line-clamp-2 font-medium">{x.label}</span>
               <span className="text-xs text-ink-3">{x.amount > 0 ? 'they pay you' : 'you pay them'} · tap for just this one</span>
             </span>
             <Money paise={x.amount} className={cn('font-medium', x.amount > 0 ? 'text-good' : 'text-bad')} />
@@ -323,7 +323,7 @@ function GroupPlan({ groupId }: { groupId: Uuid | null }) {
               >
                 <Avatar id={other} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{sentence(t)}</span>
+                  <span className="line-clamp-2 font-medium">{sentence(t)}</span>
                   <span className="text-xs text-ink-3">Tap to record it</span>
                 </span>
                 <Money paise={t.amount} className={cn('font-medium', t.from === me ? 'text-bad' : 'text-good')} />
@@ -338,7 +338,7 @@ function GroupPlan({ groupId }: { groupId: Uuid | null }) {
           <div className="divide-y divide-line rounded-lg border border-line">
             {others.map((t) => (
               <div key={`${t.from}|${t.to}`} className="flex items-center gap-3 px-4 py-3 text-sm text-ink-2">
-                <span className="min-w-0 flex-1 truncate">{sentence(t)}</span>
+                <span className="line-clamp-2 min-w-0 flex-1">{sentence(t)}</span>
                 <Money paise={t.amount} />
               </div>
             ))}

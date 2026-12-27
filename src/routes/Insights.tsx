@@ -102,8 +102,8 @@ function Headline() {
       </section>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {top && <Stat className="col-span-2 sm:col-span-1" label="Most of it" value={top.label} note={`${money(top.paise)} · ${Math.round((top.paise / Math.max(1, current)) * 100)}% of the month`} />}
-        <Stat label="Monthly average" value={<Money paise={average} />} note={`over ${started.length} ${started.length === 1 ? 'month' : 'months'}`} />
-        <Stat label="A day, so far" value={<Money paise={Math.round(current / day)} />} note={`over ${day} ${day === 1 ? 'day' : 'days'}`} />
+        <Stat label="Monthly average" value={average} note={`over ${started.length} ${started.length === 1 ? 'month' : 'months'}`} />
+        <Stat label="A day, so far" value={Math.round(current / day)} note={`over ${day} ${day === 1 ? 'day' : 'days'}`} />
       </div>
     </>
   )

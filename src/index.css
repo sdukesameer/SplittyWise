@@ -112,11 +112,11 @@
     scrollbar-width: thin;
     scrollbar-color: var(--color-line-strong) transparent;
   }
-  /* iOS zooms into any input under 16px; keep every field at 16px on phones. */
+  /* iOS zooms into any input under 16px; keep every field at 16px on touch screens. */
   input, select, textarea {
     font-size: max(16px, 1em);
   }
-  @media (min-width: 768px) {
+  @media (min-width: 768px) and (pointer: fine) {
     input, select, textarea {
       font-size: inherit;
     }

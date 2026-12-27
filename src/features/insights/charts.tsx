@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn'
 import { monthLabel } from '@/domain/dates'
 import { monthsWithSpending, periodTotals, spendByCategory, spendByMonth, type MonthBucket, type Scope } from '@/domain/insights'
 import { money } from '@/domain/money'
-import { IconButton, Money } from '@/components/ui'
+import { Figure, IconButton, Money } from '@/components/ui'
 
 /** ₹1,240 as 1.2k, so labels never collide. The full figure is one tap away. */
 function short(paise: number): string {
@@ -47,8 +47,8 @@ export function ChartBlock({ scope, totalLabel = 'Total spent', ofLabel = 'the t
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <Stat label={totalLabel} value={<Money paise={totals.total} />} note={`${totals.count} ${totals.count === 1 ? 'expense' : 'expenses'}`} />
-        <Stat label="Your share" value={<Money paise={totals.mine} />} note={totals.pct === null ? 'nothing recorded' : `${totals.pct}% of ${ofLabel}`} />
+        <Stat label={totalLabel} value={totals.total} note={`${totals.count} ${totals.count === 1 ? 'expense' : 'expenses'}`} />
+        <Stat label="Your share" value={totals.mine} note={totals.pct === null ? 'nothing recorded' : `${totals.pct}% of ${ofLabel}`} />
       </div>
 
       <section className="card card-pad">
@@ -65,11 +65,11 @@ export function ChartBlock({ scope, totalLabel = 'Total spent', ofLabel = 'the t
   )
 }
 
-export function Stat({ label, value, note, className }: { label: string; value: React.ReactNode; note: string; className?: string }) {
+export function Stat({ label, value, note, className }: { label: string; value: number | string; note: string; className?: string }) {
   return (
     <div className={cn('card p-4', className)}>
       <p className="text-xs text-ink-3">{label}</p>
-      <p className="mt-1 truncate text-xl font-medium">{value}</p>
+      <Figure value={value} />
       <p className="mt-0.5 truncate text-xs text-ink-3">{note}</p>
     </div>
   )

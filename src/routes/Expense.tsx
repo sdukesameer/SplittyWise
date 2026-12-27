@@ -120,7 +120,7 @@ function Detail({ e }: { e: ExpenseRow }) {
           <div key={id} className="flex items-center gap-3 px-4 py-3">
             <Avatar id={id} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{person(id).full_name}</span>
+              <span className="line-clamp-2 font-medium">{person(id).full_name}</span>
               {paid[id] > 0 && <span className="block text-xs text-ink-3">paid <Money paise={paid[id]} /></span>}
             </span>
             <span className="text-right text-sm">
@@ -138,7 +138,7 @@ function Detail({ e }: { e: ExpenseRow }) {
             {items.map((r, i) => (
               <div key={i} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">
+                  <span className="line-clamp-2 font-medium">
                     {r.name}
                     {r.qty > 1 && ` ×${r.qty}`}
                   </span>

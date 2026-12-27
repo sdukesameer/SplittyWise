@@ -89,7 +89,7 @@ export default function Groups() {
               <button
                 type="button"
                 aria-expanded={showSettled}
-                className="mb-2 flex items-center gap-1.5 px-1 text-sm font-medium text-ink-3 hover:text-ink-2"
+                className="mb-1 flex items-center gap-1.5 px-1 py-2 text-sm font-medium text-ink-3 hover:text-ink-2"
                 onClick={() => {
                   writeDevicePref('showSettledGroups', !showSettled)
                   setShowSettled(!showSettled)
@@ -130,7 +130,7 @@ function GroupCard({ entry }: { entry: GroupListEntry }) {
           {group.emoji}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{group.name}</span>
+          <span className="line-clamp-2 font-medium">{group.name}</span>
           <span className="block text-xs text-ink-3">
             <Money paise={summary.total} /> in total
           </span>
@@ -140,9 +140,9 @@ function GroupCard({ entry }: { entry: GroupListEntry }) {
       {pairs.length > 0 && (
         <span className="mt-3 block space-y-0.5 border-t border-line pt-3 text-xs text-ink-3">
           {pairs.slice(0, 3).map((pr) => (
-            <span key={pr.id} className="block truncate">
-              {pr.amount > 0 ? `${person(pr.id).full_name} owes you ` : `You owe ${person(pr.id).full_name} `}
-              <Money paise={pr.amount} className={pr.amount > 0 ? 'text-good' : 'text-bad'} />
+            <span key={pr.id} className="flex gap-1">
+              <span className="truncate">{pr.amount > 0 ? `${person(pr.id).full_name} owes you` : `You owe ${person(pr.id).full_name}`}</span>
+              <Money paise={pr.amount} className={cn('shrink-0', pr.amount > 0 ? 'text-good' : 'text-bad')} />
             </span>
           ))}
           {pairs.length > 3 && <span className="block">and {pairs.length - 3} more</span>}

@@ -105,19 +105,21 @@ function RuleRow({ rule, onEdit, reload }: { rule: RecurringRule; onEdit: () => 
         {rule.emoji || '🔁'}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{rule.description}</span>
+        <span className="line-clamp-2 font-medium">{rule.description}</span>
         <span className="block text-xs text-ink-3">
           {repeatLabel(rule.cadence, rule.day_of_month)} · {rule.active ? `next on ${formatDate(rule.next_run)}` : 'paused'}
         </span>
-        <span className="block truncate text-xs text-ink-3">
+        <span className="line-clamp-2 text-xs text-ink-3">
           {rule.payer_id === me ? 'You pay' : `${person(rule.payer_id).full_name} pays`}
           {group && ` · ${group.name}`} · {n} {n === 1 ? 'person' : 'people'}
           {shiftMonthWords(rule.description, 1) !== rule.description && ' · the month moves each time'}
           {!mine && ` · set up by ${firstName(rule.created_by)}`}
         </span>
+        {/* Beside the text there is no room left for it on a phone. */}
+        <Money paise={toPaise(rule.amount)} className="mt-1 block text-sm font-medium sm:hidden" />
         {issue && <span className="mt-1 block text-xs font-medium text-bad">{issue}</span>}
       </span>
-      <Money paise={toPaise(rule.amount)} className="text-sm font-medium" />
+      <Money paise={toPaise(rule.amount)} className="hidden text-sm font-medium sm:block" />
     </>
   )
   return (
