@@ -32,18 +32,22 @@ export function mailConfigured() {
 //              noteLink: { href, label }       a link under the note, e.g.
 //                         to the notification settings }
 //
-// Money is coloured the way the app colours it: green when you are up,
-// orange when you are down. Which way round is worked out from the wording,
-// all of which this app writes itself.
-const INK = '#141817';
-const MUTED = '#6B7A74';
-const FAINT = '#93A29B';
-const RULE = '#E3EAE7';
-const PAPER = '#FFFFFF';
-const GROUND = '#F4F7F5';
-const GOOD = '#0F8657';      // --owed
-const OWE = '#C9431A';       // --owe
-const BRAND = '#1FC69E';
+// Money is coloured the way the app colours it: green when you are up, rose
+// when you are down. Which way round is worked out from the wording, all of
+// which this app writes itself. The accent, orange, is for the button only.
+//
+// These are the light theme's values in src/index.css.
+const INK = '#171717';
+const MUTED = '#525252';
+const FAINT = '#66666B';
+const RULE = '#E8E8EA';
+const CARD = '#FFFFFF';
+const GROUND = '#F4F4F5';
+const GOOD = '#116932';
+const OWE = '#A90F35';
+const BRAND = '#C2410C';
+// The bill: light in both themes, so its ink is dark in both.
+const BILL = { paper: '#FDEADD', ink: '#1F1B16', muted: '#574E43', good: '#12632F', owe: '#A50F34' };
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto," +
              "'Helvetica Neue',Arial,sans-serif";
@@ -85,12 +89,12 @@ function row(line, first) {
 
   return '<tr><td style="padding:' + (first ? '0' : '10px') + ' 0 0">' +
       '<div class="m-ink" style="font-family:' + FONT + ';font-size:15px;' +
-        'line-height:1.45;color:' + INK + ';font-weight:600">' +
+        'line-height:1.45;color:' + INK + ';font-weight:500">' +
         esc(parts.head) + '</div>' +
       (parts.tail
         ? '<div class="' + toneClass(tone) + '" style="font-family:' + FONT + ';' +
           'font-size:15px;line-height:1.5;color:' + (tone || MUTED) +
-          ';font-weight:' + (tone ? '700' : '400') + ';padding-top:1px">' +
+          ';font-weight:' + (tone ? '500' : '400') + ';padding-top:1px">' +
           esc(parts.tail) + '</div>'
         : '') +
     '</td></tr>';
@@ -102,12 +106,11 @@ export function shell(title, body, action, lines, opts) {
 
   const card =
     (opts.kicker
-      ? '<p class="m-faint" style="font-family:' + FONT + ';font-size:11.5px;' +
-        'letter-spacing:.1em;text-transform:uppercase;color:' + FAINT + ';' +
-        'margin:0 0 10px;font-weight:700">' + esc(opts.kicker) + '</p>'
+      ? '<p class="m-faint" style="font-family:' + FONT + ';font-size:13px;' +
+        'color:' + FAINT + ';margin:0 0 8px">' + esc(opts.kicker) + '</p>'
       : '') +
     '<h1 class="m-ink" style="font-family:' + FONT + ';font-size:21px;' +
-      'line-height:1.3;margin:0;color:' + INK + ';font-weight:800">' +
+      'line-height:1.3;margin:0;color:' + INK + ';font-weight:500">' +
       esc(title) + '</h1>' +
     (body
       ? '<p class="m-muted" style="font-family:' + FONT + ';font-size:15px;' +
@@ -116,21 +119,20 @@ export function shell(title, body, action, lines, opts) {
       : '') +
 
     // One figure, large, when the mail is really about a single number —
-    // a payment recorded, a month's position.
+    // a payment recorded, a month's position. It is the app's paper bill; mail
+    // clients cannot mask a torn edge, so dots in the card's colour bite one
+    // out of the lower border.
     (hero
       ? '<table role="presentation" cellpadding="0" cellspacing="0" border="0" ' +
-          'width="100%" style="margin:18px 0 0"><tr><td align="center" ' +
-          'class="m-well" style="background:' + GROUND + ';border-radius:12px;' +
-          'padding:18px 14px">' +
+          'width="100%" style="margin:20px 0 0"><tr><td class="m-tear" ' +
+          'style="background:' + BILL.paper + ';border-radius:12px 12px 0 0;' +
+          'border-bottom:6px dotted ' + CARD + ';padding:16px 20px 14px">' +
           (hero.label
-            ? '<div class="m-muted" style="font-family:' + FONT + ';' +
-              'font-size:12.5px;color:' + MUTED + ';padding-bottom:4px">' +
-              esc(hero.label) + '</div>'
+            ? '<div style="font-family:' + FONT + ';font-size:13px;color:' +
+              BILL.muted + ';padding-bottom:4px">' + esc(hero.label) + '</div>'
             : '') +
-          '<div class="' +
-            (hero.tone === 'owe' ? 'm-owe' : hero.tone === 'good' ? 'm-good' : 'm-ink') +
-            '" style="font-family:' + FONT + ';font-size:27px;font-weight:800;' +
-            'color:' + (hero.tone === 'owe' ? OWE : hero.tone === 'good' ? GOOD : INK) +
+          '<div style="font-family:' + FONT + ';font-size:28px;font-weight:500;' +
+            'color:' + (hero.tone === 'owe' ? BILL.owe : hero.tone === 'good' ? BILL.good : BILL.ink) +
             '">' + esc(hero.value) + '</div>' +
         '</td></tr></table>'
       : '') +
@@ -146,9 +148,8 @@ export function shell(title, body, action, lines, opts) {
     (opts.sections || []).filter(function (sec) {
       return sec && sec.lines && sec.lines.length;
     }).map(function (sec) {
-      return '<p class="m-faint" style="font-family:' + FONT + ';font-size:11.5px;' +
-          'letter-spacing:.1em;text-transform:uppercase;color:' + FAINT + ';' +
-          'margin:22px 0 0;font-weight:700">' + esc(sec.heading || '') + '</p>' +
+      return '<p class="m-faint" style="font-family:' + FONT + ';font-size:13px;' +
+          'color:' + FAINT + ';margin:24px 0 0">' + esc(sec.heading || '') + '</p>' +
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0" ' +
           'width="100%" class="m-rule" style="margin:8px 0 0;' +
           'border-top:1px solid ' + RULE + ';padding-top:4px">' +
@@ -159,13 +160,13 @@ export function shell(title, body, action, lines, opts) {
     (action
       ? '<table role="presentation" cellpadding="0" cellspacing="0" border="0" ' +
           'style="margin:22px 0 0"><tr><td style="background:' + BRAND + ';' +
-          'border-radius:12px"><a href="' + esc(action.href) + '" ' +
+          'border-radius:8px"><a href="' + esc(action.href) + '" ' +
           'style="display:inline-block;font-family:' + FONT + ';font-size:15px;' +
-          'font-weight:700;color:#08201B;text-decoration:none;padding:13px 22px">' +
+          'font-weight:500;color:#FFFFFF;text-decoration:none;padding:12px 20px">' +
           esc(action.label) + '</a></td></tr></table>' +
         // Repeated as text, because some clients strip the button and a link
         // you cannot copy is no link at all.
-        '<p class="m-faint" style="font-family:' + FONT + ';font-size:11.5px;' +
+        '<p class="m-faint" style="font-family:' + FONT + ';font-size:12px;' +
           'color:' + FAINT + ';word-break:break-all;margin:12px 0 0">' +
           esc(action.href) + '</p>'
       : '');
@@ -179,19 +180,18 @@ export function shell(title, body, action, lines, opts) {
 
         '<tr><td style="padding:0 4px 14px">' +
           '<span class="m-ink" style="font-family:' + FONT + ';font-size:15px;' +
-            'font-weight:800;letter-spacing:-.01em;color:' + INK + '">Splitty' +
-            '<span style="color:' + BRAND + '">Wise</span></span>' +
+            'font-weight:500;color:' + INK + '">SplittyWise</span>' +
         '</td></tr>' +
 
-        '<tr><td class="m-card" style="background:' + PAPER + ';border:1px solid ' +
-          RULE + ';border-radius:16px;padding:26px 24px">' + card + '</td></tr>' +
+        '<tr><td class="m-card" style="background:' + CARD + ';border:1px solid ' +
+          RULE + ';border-radius:12px;padding:24px">' + card + '</td></tr>' +
 
         (opts.note
           ? '<tr><td class="m-muted" style="padding:16px 6px 0;font-family:' +
-            FONT + ';font-size:12.5px;line-height:1.55;color:' + MUTED + '">' +
+            FONT + ';font-size:13px;line-height:1.55;color:' + MUTED + '">' +
             esc(opts.note) +
             (opts.noteLink && opts.noteLink.href
-              ? ' <a href="' + esc(opts.noteLink.href) + '" style="color:' + MUTED +
+              ? ' <a class="m-muted" href="' + esc(opts.noteLink.href) + '" style="color:' + MUTED +
                 ';text-decoration:underline">' + esc(opts.noteLink.label || opts.noteLink.href) +
                 '</a>'
               : '') +
@@ -199,7 +199,7 @@ export function shell(title, body, action, lines, opts) {
           : '') +
 
         '<tr><td class="m-faint" style="padding:16px 6px 0;font-family:' + FONT +
-          ';font-size:11.5px;line-height:1.6;color:' + FAINT + '">' +
+          ';font-size:12px;line-height:1.6;color:' + FAINT + '">' +
           'Sent by SplittyWise, which is one person&rsquo;s copy of Splitwise ' +
           'and not Splitwise. Nobody else is emailed about your ledger.' +
         '</td></tr>' +
@@ -226,17 +226,16 @@ export function shell(title, body, action, lines, opts) {
     '<title>' + esc(title) + '</title>' +
     '<style>' +
       '@media (prefers-color-scheme: dark){' +
-        '.m-ground{background:#0F1513!important}' +
-        '.m-card{background:#171E1B!important;border-color:#2A342F!important}' +
-        '.m-ink{color:#EAF2EE!important}' +
-        '.m-muted{color:#9DACA5!important}' +
-        '.m-faint{color:#7C8A84!important}' +
-        '.m-well{background:#111815!important}' +
-        '.m-rule{border-top-color:#2A342F!important}' +
-        // The app's own dark-mode --owed and --owe, which are lighter so they
-        // hold their contrast on a dark ground.
-        '.m-good{color:#35C88A!important}' +
-        '.m-owe{color:#FF7A4D!important}' +
+        '.m-ground{background:#141415!important}' +
+        '.m-card{background:#19191B!important;border-color:#2E2E31!important}' +
+        '.m-ink{color:#EDEDED!important}' +
+        '.m-muted{color:#A8A8AD!important}' +
+        '.m-faint{color:#919197!important}' +
+        '.m-tear{background:#EFE8DC!important;border-bottom-color:#19191B!important}' +
+        '.m-rule{border-top-color:#2E2E31!important}' +
+        // Lighter, so they hold their contrast on a dark ground.
+        '.m-good{color:#4CC38A!important}' +
+        '.m-owe{color:#F2778B!important}' +
       '}' +
     '</style></head>' +
     '<body style="margin:0;padding:0;background:' + GROUND + '">' + doc + '</body></html>';
