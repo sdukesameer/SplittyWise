@@ -129,7 +129,7 @@ export function AddMembersSheet({ group, onClose, onInvite }: { group: Group; on
     <Sheet open onClose={onClose} title="Add people" subtitle={`To ${group.name}`} size="sm">
       <form onSubmit={submit} className="space-y-4 pt-1" noValidate>
         {candidates.length > 0 ? (
-          <div className="max-h-72 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
+          <div className="max-h-72 divide-y divide-line overflow-y-auto rounded-lg border border-line">
             {candidates.map((id) => {
               const on = chosen.includes(id)
               return (
@@ -177,8 +177,8 @@ export function AddMembersSheet({ group, onClose, onInvite }: { group: Group; on
 
 export function Tick({ on }: { on: boolean }) {
   return (
-    <span aria-hidden className={cn('grid size-6 shrink-0 place-items-center rounded-full border transition', on ? 'border-brand bg-brand text-white' : 'border-line-strong text-transparent')}>
-      <Check className="size-3.5" strokeWidth={3} />
+    <span aria-hidden className={cn('grid size-6 shrink-0 place-items-center rounded-full border transition-colors', on ? 'border-brand bg-brand text-on-brand' : 'border-line-strong text-transparent')}>
+      <Check className="size-3.5" />
     </span>
   )
 }
@@ -258,7 +258,7 @@ export function SettleDaySheet({ group, onClose }: { group: Group; onClose: () =
               aria-checked={d === day}
               aria-label={`The ${ordinalDay(d)}`}
               onClick={() => setDay(d)}
-              className={cn('num grid h-10 place-items-center rounded-xl text-sm font-medium', d === day ? 'bg-brand text-white' : 'bg-surface-2 text-ink-2 hover:bg-surface-3')}
+              className={cn('num grid h-10 place-items-center rounded-md text-sm font-medium', d === day ? 'bg-brand text-on-brand' : 'bg-surface-2 text-ink-2 hover:bg-surface-3')}
             >
               {d}
             </button>

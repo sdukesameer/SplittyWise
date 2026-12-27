@@ -12,7 +12,7 @@
 
 import puppeteer from 'puppeteer-core'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -139,7 +139,7 @@ step('sign in', async () => {
 step('add an expense', async () => {
   const { page, ctx } = await newPage()
   await signIn(page)
-  const net = () => page.evaluate(() => document.querySelector('.aurora .num, .aurora [data-money]')?.textContent ?? document.querySelector('.aurora').innerText)
+  const net = () => page.evaluate(() => document.querySelector('.bill .num').textContent)
   const before = await net()
   await page.evaluate(() => (window.__xss = 0))
 
@@ -544,6 +544,124 @@ step('groups, categories, trash, repeats', async () => {
   check('a repeating expense is set up for the 1st', rule.day_of_month === 1 && rule.next_run.endsWith('-01') && Number(rule.amount) === 900, JSON.stringify(rule))
   clean(page, 'groups and the rest')
   await ctx.close()
+})
+
+/* The look: the torn bill is really drawn, and everything can be read. */
+const contrasts = (page) =>
+  page.evaluate(() => {
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+    const paint = (...layers) => {
+      ctx.clearRect(0, 0, 1, 1)
+      for (const c of layers) (ctx.fillStyle = c), ctx.fillRect(0, 0, 1, 1)
+      return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3)
+    }
+    const light = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => (([hi, lo]) => (hi + 0.05) / (lo + 0.05))([light(a), light(b)].sort((x, y) => y - x))
+    const low = []
+    const read = (el, name, grounds, tinted) => {
+      const css = getComputedStyle(el)
+      const v = (k) => css.getPropertyValue(`--color-${k}`).trim()
+      const say = (what, r) => r < 4.5 && low.push(`${name} ${what} ${r.toFixed(2)}`)
+      for (const g of grounds) {
+        for (const t of ['ink', 'ink-2', 'ink-3', 'brand-ink', 'good', 'bad']) say(`${t} on ${g}`, ratio(paint(v(t)), paint(v(g))))
+        for (const [t, from] of tinted) say(`${t} on its tint over ${g}`, ratio(paint(v(t)), paint(v(g), `color-mix(in oklab, ${v(from)} 15%, transparent)`)))
+      }
+      say('on-brand on brand', ratio(paint(v('on-brand')), paint(v('brand'))))
+    }
+    read(document.documentElement, 'page', ['bg', 'bg-2', 'surface', 'surface-2'], [['brand-ink', 'brand'], ['good', 'good'], ['bad', 'bad'], ['warn', 'warn'], ['info', 'info']])
+    read(document.querySelector('.bill'), 'bill', ['paper'], [])
+    return low
+  })
+
+step('the look', async () => {
+  const built = readdirSync(join(ROOT, 'assets')).filter((f) => /\.(css|js)$/.test(f)).map((f) => readFileSync(join(ROOT, 'assets', f), 'utf8')).join('\n')
+  const old = ['#7c6cff', '#c056ff', '#5b4cf0', '#b9b0ff', '124 108 255', '192 86 255', 'aurora'].filter((x) => built.toLowerCase().includes(x))
+  check('nothing of the old purple is left in the build', !old.length, old.join(', '))
+
+  const { page, ctx } = await newPage()
+  await signIn(page)
+  for (const theme of ['dark', 'light']) {
+    if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== theme) await clickLabel(page, theme === 'light' ? 'Light theme' : 'Dark theme')
+    await page.waitForFunction((t) => document.documentElement.dataset.theme === t, {}, theme)
+    const low = await contrasts(page)
+    check(`${theme}: every text colour can be read`, !low.length, low.join('; '))
+
+    // A mask that fails to load hides the whole bill, and its text would still
+    // be found in the page. So look at the pixels.
+    const loads = await page.evaluate(async () => {
+      const src = getComputedStyle(document.querySelector('.bill')).maskImage.match(/url\("(.+)"\)/)?.[1]
+      const img = new Image()
+      img.src = src ?? ''
+      await img.decode().catch(() => {})
+      return img.naturalWidth
+    })
+    check(`${theme}: the torn edge is a picture that loads`, loads > 0, String(loads))
+    const box = await page.$eval('.bill', (b) => (({ x, y, width, height }) => ({ x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width), height: Math.floor(height) }))(b.getBoundingClientRect()))
+    const shot = await page.screenshot({ clip: box, encoding: 'base64' })
+    const seen = await page.evaluate(async (shot) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${shot}`
+      await img.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height })
+      const ctx = c.getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      const near = (x, y, css) => {
+        const d = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')
+        d.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(css).trim()
+        d.fillRect(0, 0, 1, 1)
+        const [a, b] = [ctx.getImageData(x, y, 1, 1).data, d.getImageData(0, 0, 1, 1).data]
+        return [0, 1, 2].every((i) => Math.abs(a[i] - b[i]) < 6)
+      }
+      const row = Array.from({ length: img.width - 40 }, (_, i) => i + 20)
+      const edge = img.height - 5
+      return { body: near(8, Math.round(img.height / 2), '--color-paper'), paper: row.filter((x) => near(x, edge, '--color-paper')).length, page: row.filter((x) => near(x, edge, '--color-bg')).length }
+    }, shot)
+    check(`${theme}: the bill is paper with a torn lower edge`, seen.body && seen.paper > 40 && seen.page > 40, JSON.stringify(seen))
+  }
+
+  const GOA = '/groups/' + (await page.evaluate(() => globalThis.__mock.groups.find((g) => g.name === 'Goa trip').id))
+  await go(page, GOA)
+  await sees(page, /Goa trip/)
+  await page.waitForSelector('main section.card img', { timeout: 4000 })
+  const cover = await page.$eval('main section.card img', (img) => {
+    const [i, s] = [img.getBoundingClientRect(), img.closest('section').getBoundingClientRect()]
+    return { inside: i.left >= s.left - 1 && i.right <= s.right + 1 && i.top >= s.top - 1 && i.bottom <= s.bottom + 1, title: getComputedStyle(img.closest('section').querySelector('h1')).color, x: s.left, y: s.top, width: s.width }
+  })
+  check('a cover photo stays inside the group header, under white text', cover.inside && cover.title === 'rgb(255, 255, 255)', JSON.stringify(cover))
+  // Behind the card's own background it would have the same box, so look.
+  const strip = await page.screenshot({ clip: { x: Math.round(cover.x + cover.width / 2), y: Math.round(cover.y + 10), width: 4, height: 4 }, encoding: 'base64' })
+  const [r, g, b] = await page.evaluate(async (strip) => {
+    const img = new Image()
+    img.src = `data:image/png;base64,${strip}`
+    await img.decode()
+    const ctx = Object.assign(document.createElement('canvas'), { width: 4, height: 4 }).getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    return [...ctx.getImageData(1, 1, 1, 1).data]
+  }, strip)
+  check('and it is really seen, darkened', b > r + 40 && b < 180, `${r},${g},${b}`)
+  await go(page, FLAT)
+  await sees(page, /Blinkit groceries/)
+  const plain = await page.$eval('main section.card h1', (h) => getComputedStyle(h).color)
+  check('without a cover the text is ink', plain !== 'rgb(255, 255, 255)', plain)
+  await go(page, '/insights')
+  await page.waitForSelector('[data-bar]', { timeout: 4000 })
+  const bars = await page.$$eval('[data-bar]', (els) => els.map((e) => [Number(e.dataset.bar), e.getBoundingClientRect().height]).filter(([v]) => v > 0))
+  const tallest = bars.reduce((a, b) => (b[0] > a[0] ? b : a))
+  check('each month’s bar is as tall as its figure says', bars.length > 2 && bars.every(([v, h]) => Math.abs(h / tallest[1] - v / tallest[0]) < 0.02), JSON.stringify(bars))
+  clean(page, 'the look')
+  await ctx.close()
+
+  const phone = await newPage({ mobile: true })
+  await signIn(phone.page)
+  await go(phone.page, FLAT)
+  await sees(phone.page, /Blinkit groceries/)
+  const paid = await phone.page.evaluate(() => {
+    const row = [...document.querySelectorAll('main button')].find((b) => b.innerText.trim() === 'Undo')?.closest('.flex.items-center')
+    const name = [...(row?.querySelectorAll('span') ?? [])].find((e) => e.textContent === 'Ravi Kumar paid you')
+    return name ? { cut: name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth + 1 } : null
+  })
+  check('a payment you can undo shows who paid, in full, on a phone', paid?.cut === false, JSON.stringify(paid))
+  await phone.ctx.close()
 })
 
 await Promise.all(

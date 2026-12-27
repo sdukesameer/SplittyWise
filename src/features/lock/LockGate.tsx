@@ -30,11 +30,11 @@ export function LockGate({ children }: { children: ReactNode }) {
   if (!locked) return children
   return (
     <div className="grid min-h-dvh place-items-center px-6">
-      <div className="w-full max-w-xs animate-rise text-center">
-        <span className="mx-auto grid size-20 place-items-center rounded-[28px] bg-gradient-to-br from-brand to-brand-2 text-white shadow-xl shadow-brand/30">
-          <LockKeyhole className="size-9" />
+      <div className="w-full max-w-xs text-center">
+        <span className="mx-auto grid size-14 place-items-center rounded-xl bg-surface-2 text-ink-2">
+          <LockKeyhole className="size-6" />
         </span>
-        <h1 className="mt-6 text-2xl font-semibold">SplittyWise is locked</h1>
+        <h1 className="mt-6 text-2xl font-medium">SplittyWise is locked</h1>
         <p className="mt-1 text-sm text-ink-3">Use Face ID, your fingerprint or your device PIN.</p>
         <Button size="lg" className="mt-6 w-full" loading={busy} onClick={attempt}>
           Unlock

@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",
-    "@fontsource-variable/outfit": "^5.2.8",
     "@supabase/supabase-js": "^2.120.1",
     "@tanstack/react-query": "^5.108.9",
     "lucide-react": "^1.94.0",

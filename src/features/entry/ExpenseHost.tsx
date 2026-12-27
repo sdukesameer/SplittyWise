@@ -190,7 +190,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
 
           {/* What it was for, then how much: the order people say it in. */}
           <div className="flex items-center gap-2">
-            <button type="button" aria-label="Change the icon" className="grid size-12 shrink-0 place-items-center rounded-2xl border border-line bg-surface-2 text-2xl transition hover:bg-surface-3 active:scale-95" onClick={() => setPicker('emoji')}>
+            <button type="button" aria-label="Change the icon" className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface-2 text-2xl transition-colors hover:bg-surface-3" onClick={() => setPicker('emoji')}>
               {f.emoji}
             </button>
             <input
@@ -230,7 +230,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
 
           <AmountInput inputRef={amountRef} text={f.amountText} onText={(text) => set({ ...f, amountText: text, amountPaise: parseAmount(text) })} onEnter={save} />
 
-          <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
             <PickerRow icon={<Users className="size-4" />} label="Split with" value={targetText} empty={f.people.length < 2} onClick={() => setPicker('target')} />
             <PickerRow
               icon={<UserRound className="size-4" />}
@@ -248,7 +248,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
           <SplitEditor f={f} set={set} />
 
           {(shows('category') || shows('repeat') || shows('note') || shows('scan') || !!f.items?.length) && (
-            <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+            <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
               {shows('category') && <PickerRow icon={<Tag className="size-4" />} label="Category" value={categoryNow(f)} onClick={() => setPicker('category')} />}
               {shows('repeat') && !f.id && <PickerRow icon={<Repeat className="size-4" />} label="Repeats" value={repeatText(f)} empty={!f.repeat} onClick={() => setPicker('repeat')} />}
               {/* Hidden in Account, but never for one already itemised. */}
@@ -303,10 +303,10 @@ function MicButton({ onHeard }: { onHeard: (h: NonNullable<Awaited<ReturnType<ty
       type="button"
       aria-label={stop ? 'Stop listening' : 'Say it instead'}
       title={stop ? 'Listening. Try "chai forty rupees"' : 'Say it instead'}
-      className={`grid size-12 shrink-0 place-items-center rounded-2xl border border-line transition active:scale-95 ${stop ? 'animate-pulse-ring bg-bad text-white' : 'bg-surface-2 text-ink-2 hover:bg-surface-3'}`}
+      className={`grid size-12 shrink-0 place-items-center rounded-lg border border-line transition-colors ${stop ? 'animate-pulse-ring bg-bad text-bg' : 'bg-surface-2 text-ink-2 hover:bg-surface-3'}`}
       onClick={() => (stop ? stop() : void start())}
     >
-      {stop ? <Spinner className="text-white" /> : <Mic className="size-5" />}
+      {stop ? <Spinner className="text-bg" /> : <Mic className="size-4.5" />}
     </button>
   )
 }

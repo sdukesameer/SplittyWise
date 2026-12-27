@@ -74,30 +74,30 @@ export function Shell() {
   return (
     <div className="min-h-dvh md:flex">
       {/* ---------- desktop sidebar ---------- */}
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-bg-2/60 px-4 py-5 md:flex">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-bg-2 px-4 py-6 md:flex">
         <NavLink to="/" className="mb-6 flex items-center gap-2.5 px-2">
-          <Logo className="size-9" />
-          <span className="font-display text-lg font-semibold">SplittyWise</span>
+          <Logo className="size-8" />
+          <span className="text-lg font-medium">SplittyWise</span>
         </NavLink>
-        <button type="button" onClick={add} className="mb-5 flex h-11 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-brand to-brand-2 font-semibold text-white shadow-lg shadow-brand/30 transition hover:brightness-110 active:scale-[0.98]">
-          <Plus className="size-5" /> Add expense
-          <kbd className="ml-1 rounded-md bg-white/20 px-1.5 text-[10px]">N</kbd>
+        <button type="button" onClick={add} className="mb-4 flex h-10 items-center justify-center gap-2 rounded-lg bg-brand text-sm font-medium text-on-brand transition-colors hover:bg-brand/90">
+          <Plus className="size-4.5" /> Add expense
+          <kbd className="ml-1 rounded border border-current/30 px-1 font-sans text-[11px] leading-4">N</kbd>
         </button>
-        <nav className="flex flex-col gap-1" aria-label="Main">
+        <nav className="flex flex-col gap-0.5" aria-label="Main">
           {SIDE.map((n) => (
             <SideLink key={n.to} {...n} count={n.to === '/activity' ? unread : 0} />
           ))}
           {isAdmin && <SideLink to="/admin" label="Admin" icon={Shield} />}
           <SideLink to="/help" label="Help" icon={LifeBuoy} />
         </nav>
-        <button type="button" onClick={openSearch} className="mt-4 flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-2 text-sm text-ink-3 hover:text-ink-2">
+        <button type="button" onClick={openSearch} className="mt-4 flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-ink-3 hover:text-ink-2">
           <Search className="size-4" /> Search
-          <kbd className="ml-auto rounded-md border border-line px-1.5 text-[10px]">Ctrl K</kbd>
+          <kbd className="ml-auto rounded border border-line-strong px-1 font-sans text-[11px] leading-4">Ctrl K</kbd>
         </button>
-        <div className="mt-auto flex items-center gap-1 rounded-2xl border border-line bg-surface p-2">
+        <div className="mt-auto flex items-center gap-1 rounded-lg border border-line bg-surface p-2">
           <NavLink to="/account" className="flex min-w-0 flex-1 items-center gap-2.5">
             <Avatar id={me} size="sm" />
-            <span className="truncate text-sm font-semibold">{profile?.full_name || person(me).full_name}</span>
+            <span className="truncate text-sm font-medium">{profile?.full_name || person(me).full_name}</span>
           </NavLink>
           <IconButton label={privacy ? 'Show amounts' : 'Hide amounts'} className="size-8" onClick={() => setPrivacy(!privacy)}>
             <PrivacyIcon className="size-4" />
@@ -110,26 +110,26 @@ export function Shell() {
 
       {/* ---------- main column ---------- */}
       <div className="min-w-0 flex-1">
-        <header className="pt-safe sticky top-0 z-30 border-b border-line bg-bg/80 backdrop-blur-xl md:static md:border-none md:bg-transparent md:backdrop-blur-none">
-          <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 px-4 md:h-16 md:px-8">
+        <header className="pt-safe sticky top-0 z-30 border-b border-line bg-bg md:static md:border-none">
+          <div className={cn('mx-auto flex h-14 max-w-6xl items-center gap-1 px-4 md:px-8', title ? 'md:h-16' : 'md:h-10')}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               {!title && <Logo className="size-8 md:hidden" />}
-              {title ? <h1 className="truncate text-lg font-semibold md:text-2xl">{title}</h1> : <span className="font-display text-base font-semibold md:hidden">SplittyWise</span>}
+              {title ? <h1 className="truncate text-lg font-medium md:text-2xl">{title}</h1> : <span className="text-base font-medium md:hidden">SplittyWise</span>}
             </div>
             <SyncChip me={me} waiting={waiting} />
             <IconButton label="Search" className="md:hidden" onClick={openSearch}>
-              <Search className="size-5" />
+              <Search className="size-4.5" />
             </IconButton>
             <IconButton label={privacy ? 'Show amounts' : 'Hide amounts'} className="md:hidden" onClick={() => setPrivacy(!privacy)}>
-              <PrivacyIcon className="size-5" />
+              <PrivacyIcon className="size-4.5" />
             </IconButton>
           </div>
         </header>
 
         {pwa.updateReady && (
           <div className="mx-auto max-w-6xl px-4 pt-3 md:px-8">
-            <button type="button" onClick={applyUpdate} className="flex w-full items-center gap-2 rounded-2xl border border-brand/30 bg-brand/10 px-4 py-2.5 text-left text-sm text-brand-ink">
-              <RefreshCw className="size-4" /> A new version is ready. <span className="ml-auto font-semibold">Reload</span>
+            <button type="button" onClick={applyUpdate} className="flex w-full items-center gap-2 rounded-lg border border-line-strong bg-surface px-4 py-2.5 text-left text-sm">
+              <RefreshCw className="size-4" /> A new version is ready. <span className="ml-auto font-medium text-brand-ink">Reload</span>
             </button>
           </div>
         )}
@@ -140,13 +140,13 @@ export function Shell() {
       </div>
 
       {/* ---------- phone tab bar ---------- */}
-      <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/85 backdrop-blur-xl md:hidden" aria-label="Main">
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg md:hidden" aria-label="Main">
         <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-2">
           <TabLink to="/" label="Home" icon={Home} end />
           <TabLink to="/groups" label="Groups" icon={Users} />
           <div className="flex justify-center">
-            <button type="button" aria-label="Add expense" onClick={add} className="-mt-7 grid size-15 place-items-center rounded-[22px] bg-gradient-to-br from-brand to-brand-2 text-white shadow-xl shadow-brand/40 ring-4 ring-bg transition active:scale-90">
-              <Plus className="size-7" strokeWidth={2.5} />
+            <button type="button" aria-label="Add expense" onClick={add} className="grid size-12 place-items-center rounded-xl bg-brand text-on-brand transition-colors hover:bg-brand/90">
+              <Plus className="size-6" />
             </button>
           </div>
           <TabLink to="/activity" label="Activity" icon={Bell} count={unread} />
@@ -200,7 +200,7 @@ function SyncChip({ me, waiting }: { me: string; waiting: number }) {
     <button
       type="button"
       onClick={() => void flushOutbox(qc, me)}
-      className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', online ? 'bg-warn/15 text-warn' : 'bg-bad/15 text-bad')}
+      className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs', online ? 'bg-warn/10 text-warn' : 'bg-bad/10 text-bad')}
       title={online ? 'Tap to sync now' : 'New expenses are kept on this device until you are back online'}
     >
       <Icon className="size-3.5" />
@@ -209,30 +209,25 @@ function SyncChip({ me, waiting }: { me: string; waiting: number }) {
   )
 }
 
-const Count = ({ n, className }: { n: number; className?: string }) =>
-  n > 0 ? <span className={cn('num grid h-5 min-w-5 place-items-center rounded-full bg-bad px-1.5 text-[11px] font-bold text-white', className)}>{n > 99 ? '99+' : n}</span> : null
+const shown = (n: number) => (n > 99 ? '99+' : n)
 
 function SideLink({ to, label, icon: Icon, end, count = 0 }: NavItem & { count?: number }) {
   return (
-    <NavLink to={to} end={end} className={({ isActive }) => cn('flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition', isActive ? 'bg-brand/15 text-brand-ink' : 'text-ink-2 hover:bg-surface hover:text-ink')}>
-      <Icon className="size-[18px]" /> {label}
-      <Count n={count} className="ml-auto" />
+    <NavLink to={to} end={end} className={({ isActive }) => cn('flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors', isActive ? 'bg-surface-3 text-ink' : 'text-ink-2 hover:bg-surface-2 hover:text-ink')}>
+      <Icon className="size-4.5" /> {label}
+      {count > 0 && <span className="num ml-auto text-xs font-medium text-brand-ink">{shown(count)}</span>}
     </NavLink>
   )
 }
 
 function TabLink({ to, label, icon: Icon, end, count = 0 }: NavItem & { count?: number }) {
   return (
-    <NavLink to={to} end={end} className={({ isActive }) => cn('flex flex-col items-center gap-0.5 py-1 text-[11px] font-medium transition', isActive ? 'text-brand-ink' : 'text-ink-3')}>
-      {({ isActive }) => (
-        <>
-          <span className={cn('relative grid h-7 w-12 place-items-center rounded-full transition', isActive && 'bg-brand/15')}>
-            <Icon className="size-5" />
-            <Count n={count} className="absolute -top-1 right-0" />
-          </span>
-          {label}
-        </>
-      )}
+    <NavLink to={to} end={end} className={({ isActive }) => cn('flex h-12 flex-col items-center justify-center gap-1 text-xs transition-colors', isActive ? 'text-brand-ink' : 'text-ink-3')}>
+      <span className="relative">
+        <Icon className="size-5" />
+        {count > 0 && <span className="num absolute -top-1.5 left-3 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[11px] leading-none font-medium text-on-brand">{shown(count)}</span>}
+      </span>
+      {label}
     </NavLink>
   )
 }

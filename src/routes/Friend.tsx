@@ -16,7 +16,7 @@ import { GroupParts } from '@/features/settle/GroupParts'
 import { WaitingPayments } from '@/features/settle/WaitingPayments'
 import { Avatar } from '@/components/Avatar'
 import { BackBar } from '@/components/BackBar'
-import { ByMonth, LedgerRow, SettledFold } from '@/components/rows'
+import { ByMonth, LedgerRow, PaymentIcon, SettledFold } from '@/components/rows'
 import { Balance, Button, Empty, Field, Money, SectionTitle, Sheet } from '@/components/ui'
 
 export default function Friend() {
@@ -88,19 +88,20 @@ function FriendPage({ id }: { id: string }) {
     <div className="mx-auto max-w-3xl space-y-6">
       <BackBar to="/" label="Friends" />
 
-      <section className="card card-pad animate-rise text-center">
+      <section className="card card-pad text-center">
         <Avatar id={id} size="lg" className="mx-auto" />
         <button type="button" className="group mt-3 inline-flex items-center gap-2" onClick={() => setRenaming(true)} aria-label={`Change what you call ${p.full_name}`}>
-          <h1 className="text-2xl font-semibold">{p.full_name}</h1>
+          <h1 className="text-2xl font-medium">{p.full_name}</h1>
           <Pencil className="size-4 text-ink-3 group-hover:text-ink" />
         </button>
         {p.real_name && <p className="text-xs text-ink-3">Signed up as {p.real_name}</p>}
-        <p className={`mt-2 text-lg font-semibold ${net > 0 ? 'text-good' : net < 0 ? 'text-bad' : 'text-ink-3'}`}>
+        <p className={`mt-2 text-lg font-medium ${net > 0 ? 'text-good' : net < 0 ? 'text-bad' : 'text-ink-3'}`}>
           {net === 0 ? 'You are all settled up' : net > 0 ? `${first} owes you ` : `You owe ${first} `}
           {net !== 0 && <Money paise={net} />}
         </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Button icon={<HandCoins className="size-4" />} onClick={() => openSettle({ kind: 'friend', friendId: id })}>
+        {/* On a phone: Settle up across the top, the other two side by side. */}
+        <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-center">
+          <Button className={net > 0 ? 'col-span-2' : undefined} icon={<HandCoins className="size-4" />} onClick={() => openSettle({ kind: 'friend', friendId: id })}>
             Settle up
           </Button>
           {net > 0 && (
@@ -148,7 +149,7 @@ function FriendPage({ id }: { id: string }) {
           <div className="card divide-y divide-line overflow-hidden">
             {groups.map((g) => (
               <Link key={g.id} to={`/groups/${g.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
-                <span aria-hidden className="grid size-10 place-items-center rounded-2xl bg-surface-2 text-xl">
+                <span aria-hidden className="grid size-10 place-items-center rounded-lg bg-surface-2 text-xl">
                   {g.group.emoji}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium">{g.group.name}</span>
@@ -186,7 +187,7 @@ function PaidRow({ title, paid }: { title: string; paid: PaidTotal }) {
     <div className="px-4 py-3">
       <div className="flex justify-between gap-3 font-medium">
         <span className="min-w-0 truncate">{title}</span>
-        <Money paise={paid.total} className="shrink-0 font-semibold" />
+        <Money paise={paid.total} className="shrink-0 font-medium" />
       </div>
       <GroupParts className="mt-1.5" parts={paid.byGroup} />
     </div>
@@ -203,7 +204,7 @@ function PairRow({ it, name, canUndo }: { it: PairItem; name: string; canUndo: b
       <>
         <LedgerRow
           date={it.date}
-          emoji={it.emoji}
+          icon={<PaymentIcon />}
           title={it.delta > 0 ? `You paid ${name}` : `${name} paid you`}
           sub={it.parts.length > 1 ? `${it.parts.length} groups` : [groupName(it.parts[0].groupId), it.note].filter(Boolean).join(' · ')}
           tone="flat"
@@ -230,7 +231,7 @@ function PairRow({ it, name, canUndo }: { it: PairItem; name: string; canUndo: b
     <>
       <LedgerRow
         date={it.date}
-        emoji={it.emoji}
+        icon={it.emoji}
         title={it.title}
         sub={
           <>

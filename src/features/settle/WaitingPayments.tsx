@@ -41,7 +41,7 @@ function Waiting({ b, showGroups }: { b: PaymentBatch; showGroups: boolean }) {
   return (
     <div className="px-4 py-3">
       <div className="flex items-center gap-3">
-        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-2xl bg-warn/15 text-warn">
+        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn">
           <Hourglass className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
@@ -52,7 +52,7 @@ function Waiting({ b, showGroups }: { b: PaymentBatch; showGroups: boolean }) {
             {incoming ? 'It counts once you confirm it' : queued ? 'Not synced yet' : `Counts once ${firstName(b.to)} confirms`}
           </span>
         </span>
-        <Money paise={b.total} className="font-semibold" />
+        <Money paise={b.total} className="font-medium" />
       </div>
       {showGroups && <GroupParts className="mt-2 pl-13" parts={b.rows.map((s) => ({ groupId: s.group_id, paise: toPaise(s.amount) }))} />}
       {incoming && (

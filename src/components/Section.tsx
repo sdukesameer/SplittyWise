@@ -4,8 +4,8 @@ import { cn } from '@/lib/cn'
 /** A Settings card. Feature sections (capture, notifications, …) render one each. */
 export function SettingsSection({ id, title, description, children }: { id?: string; title: string; description?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} className="card card-pad scroll-mt-20 animate-rise">
-      <h2 className="text-lg font-semibold">{title}</h2>
+    <section id={id} className="card card-pad scroll-mt-20">
+      <h2 className="text-lg font-medium">{title}</h2>
       {description && <p className="mt-0.5 text-sm text-ink-3">{description}</p>}
       <div className="mt-4">{children}</div>
     </section>

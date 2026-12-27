@@ -107,7 +107,7 @@ function SignedIn() {
 function Splash() {
   return (
     <div className="grid min-h-dvh place-items-center" role="status" aria-label="Loading">
-      <Logo className="size-16 animate-pulse" />
+      <Logo className="size-16" />
     </div>
   )
 }

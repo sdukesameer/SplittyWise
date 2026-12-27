@@ -11,6 +11,7 @@ import { AddFriendSheet } from '@/features/friends/AddFriendSheet'
 import { InviteSheet } from '@/features/invite/InviteSheet'
 import { WaitingPayments } from '@/features/settle/WaitingPayments'
 import { Avatar } from '@/components/Avatar'
+import { Bill, BillLine } from '@/components/Bill'
 import { Balance, Button, Empty, IconButton, Money, OptionList, SectionTitle, Sheet } from '@/components/ui'
 
 export type BalanceFilter = 'none' | 'outstanding' | 'you-owe' | 'owes-you'
@@ -46,20 +47,18 @@ export default function Home() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <section className="aurora animate-rise rounded-[28px] p-5 sm:p-7">
-        <p className="text-sm text-white/70">{total > 0 ? 'Overall, you are owed' : total < 0 ? 'Overall, you owe' : 'Overall'}</p>
-        <p className="mt-1 font-display text-4xl font-semibold sm:text-5xl">{total === 0 ? 'All settled up' : <Money paise={total} />}</p>
-        <div className="mt-5 grid grid-cols-2 gap-3">
-          <div className="rounded-2xl bg-white/10 px-4 py-3 ring-1 ring-white/15">
-            <p className="text-xs text-white/70">You are owed</p>
-            <Money paise={owed} className="text-lg font-semibold" />
-          </div>
-          <div className="rounded-2xl bg-white/10 px-4 py-3 ring-1 ring-white/15">
-            <p className="text-xs text-white/70">You owe</p>
-            <Money paise={owe} className="text-lg font-semibold" />
-          </div>
+      <Bill>
+        <p className="text-sm text-ink-2">{total > 0 ? 'Overall, you are owed' : total < 0 ? 'Overall, you owe' : 'Overall'}</p>
+        <p className="mt-1 text-4xl font-medium tracking-tight break-words sm:text-5xl">{total === 0 ? 'All settled up' : <Money paise={total} />}</p>
+        <div className="mt-5 space-y-2 border-t border-dashed border-line-strong pt-4">
+          <BillLine label="You are owed">
+            <Money paise={owed} />
+          </BillLine>
+          <BillLine label="You owe">
+            <Money paise={owe} />
+          </BillLine>
         </div>
-      </section>
+      </Bill>
 
       <WaitingPayments incomingOnly />
 
@@ -87,11 +86,11 @@ export default function Home() {
           <SectionTitle
             action={
               <span className="flex">
-                <IconButton label="Filter friends" className={cn(filter !== 'none' && 'text-brand-ink')} onClick={() => setSheet('filter')}>
-                  <SlidersHorizontal className="size-[18px]" />
+                <IconButton label="Filter friends" className={cn(filter !== 'none' && 'text-brand-ink!')} onClick={() => setSheet('filter')}>
+                  <SlidersHorizontal className="size-4.5" />
                 </IconButton>
                 <IconButton label="Add a friend" onClick={() => setSheet('add')}>
-                  <UserPlus className="size-[18px]" />
+                  <UserPlus className="size-4.5" />
                 </IconButton>
               </span>
             }
@@ -131,7 +130,7 @@ export default function Home() {
                     }}
                   >
                     Settled up · {settled.length}
-                    <ChevronDown className={cn('size-4 transition', showSettled && 'rotate-180')} />
+                    <ChevronDown className={cn('size-4 transition-transform', showSettled && 'rotate-180')} />
                   </button>
                   {showSettled && (
                     <div className="card divide-y divide-line overflow-hidden">
@@ -170,7 +169,7 @@ function FriendRow({ id, bucket }: { id: Uuid; bucket: FriendNet }) {
     .filter(([, v]) => v !== 0)
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
   return (
-    <Link to={`/friends/${id}`} className="block px-4 py-3 transition hover:bg-surface-2">
+    <Link to={`/friends/${id}`} className="block px-4 py-3 transition-colors hover:bg-surface-2">
       <span className="flex items-center gap-3">
         <Avatar id={id} />
         <span className="min-w-0 flex-1 truncate font-medium">{p.full_name}</span>
@@ -213,7 +212,7 @@ function Trend({ id }: { id: Uuid }) {
       <path
         d={values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')}
         fill="none"
-        strokeWidth="1.6"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
         stroke={last > previous ? 'var(--color-good)' : last < previous ? 'var(--color-bad)' : 'var(--color-ink-3)'}

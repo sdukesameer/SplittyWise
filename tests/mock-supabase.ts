@@ -64,7 +64,7 @@ function seed(): Record<string, Row[]> {
       profile(KABIR, 'Kabir Singh with a rather long surname', 'kabir@example.com', '🎸'),
     ],
     friendships: [RAVI, MEERA, KABIR].map((user_b) => ({ user_a: ME, user_b })),
-    groups: [group(FLAT, 'Flat 4B', '🏠', 'home', { settle_up_day: 5, whiteboard: 'Wifi password is on the fridge' }), group(GOA, 'Goa trip', '✈️', 'trip')],
+    groups: [group(FLAT, 'Flat 4B', '🏠', 'home', { settle_up_day: 5, whiteboard: 'Wifi password is on the fridge' }), group(GOA, 'Goa trip', '✈️', 'trip', { cover_path: `${GOA}/cover.png` })],
     group_members: [...flat.map((user_id) => ({ group_id: FLAT, user_id })), ...[ME, KABIR].map((user_id) => ({ group_id: GOA, user_id }))].map((m) => ({ ...m, role: m.user_id === ME ? 'owner' : 'member', default_split_mode: null })),
     expenses,
     settlements: [settlement(15, RAVI, 20000, FLAT), settlement(90, ME, 1500, GOA, KABIR)],
@@ -300,6 +300,9 @@ const rpc = (name: string, args: Row = {}) =>
     }
   })
 
+/** Any stored picture: one blue pixel. */
+const PICTURE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#3b82c4"/></svg>')
+
 export function createClient() {
   const channel: any = { on: () => channel, subscribe: () => channel }
   return {
@@ -307,7 +310,7 @@ export function createClient() {
     rpc,
     channel: () => channel,
     removeChannel: () => Promise.resolve('ok'),
-    storage: { from: () => ({ createSignedUrls: async () => ok([]), upload: async () => ok({}), remove: async () => ok([]) }) },
+    storage: { from: () => ({ createSignedUrls: async (paths: string[]) => ok(paths.map((path) => ({ path, signedUrl: PICTURE, error: null }))), upload: async () => ok({}), remove: async () => ok([]) }) },
     auth: {
       getSession: async () => ok({ session: session() }),
       onAuthStateChange(cb: (event: string, s: any) => void) {

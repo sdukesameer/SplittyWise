@@ -139,7 +139,7 @@ export function NotificationSettings() {
             {cadence !== 'instant' && (
               <label className="chip">
                 Around
-                <select className="bg-transparent font-semibold text-ink outline-none" value={hour} onChange={(e) => save({ email_hour: Number(e.target.value) }, 'Time saved')}>
+                <select className="bg-transparent font-medium text-ink outline-none" value={hour} onChange={(e) => save({ email_hour: Number(e.target.value) }, 'Time saved')}>
                   {Array.from({ length: 24 }, (_, h) => (
                     <option key={h} value={h} className="bg-surface text-ink">
                       {hourLabel(h)}
@@ -166,7 +166,7 @@ export function NotificationSettings() {
           {kinds.map((g) => (
             <section key={g.title}>
               <h3 className="label">{g.title}</h3>
-              <div className="divide-y divide-line rounded-2xl border border-line px-4">
+              <div className="divide-y divide-line rounded-lg border border-line px-4">
                 {g.rows.map(([key, label]) => (
                   <div key={key} className="flex items-center justify-between gap-3 py-2.5">
                     <span className="text-sm font-medium">{label}</span>

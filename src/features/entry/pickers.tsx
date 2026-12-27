@@ -22,7 +22,7 @@ interface PickerProps {
 
 function PickRow({ on, onClick, face, title, sub }: { on: boolean; onClick: () => void; face: React.ReactNode; title: string; sub?: string }) {
   return (
-    <button type="button" role="checkbox" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-surface-2">
+    <button type="button" role="checkbox" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-2">
       {face}
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{title}</span>
@@ -73,14 +73,14 @@ export function TargetSheet({ f, set, onClose }: PickerProps) {
       {groups.length > 0 && (
         <>
           <h3 className="label mt-2">Groups</h3>
-          <div className="mb-4 divide-y divide-line overflow-hidden rounded-2xl border border-line">
+          <div className="mb-4 divide-y divide-line overflow-hidden rounded-lg border border-line">
             {groups.map((g) => {
               const n = L.members[g.id]?.length ?? 0
               return (
                 <PickRow
                   key={g.id}
                   on={groupId === g.id}
-                  face={<span aria-hidden className="grid size-10 place-items-center rounded-2xl bg-surface-3 text-xl">{g.emoji}</span>}
+                  face={<span aria-hidden className="grid size-10 place-items-center rounded-lg bg-surface-3 text-xl">{g.emoji}</span>}
                   title={g.name}
                   sub={`${n} ${n === 1 ? 'person' : 'people'}`}
                   // An expense is either in a group or it is not.
@@ -97,7 +97,7 @@ export function TargetSheet({ f, set, onClose }: PickerProps) {
       {friends.length > 0 && (
         <>
           <h3 className="label">Friends</h3>
-          <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
             {friends.map((id) => (
               <PickRow
                 key={id}
@@ -132,7 +132,7 @@ export function PayerSheet({ f, set, onClose }: PickerProps) {
   if (!many)
     return (
       <Sheet open onClose={onClose} title="Who paid" size="sm">
-        <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+        <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
           {f.people.map((id) => (
             <PickRow
               key={id}
@@ -153,7 +153,7 @@ export function PayerSheet({ f, set, onClose }: PickerProps) {
     )
   return (
     <Sheet open onClose={onClose} title="Who paid" size="sm" subtitle="What each person actually put in.">
-      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+      <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {f.people.map((id) => (
           <div key={id} className="flex items-center gap-3 px-4 py-2.5">
             <Avatar id={id} size="sm" />
@@ -199,7 +199,7 @@ export function EmojiSheet({ value, onPick, onClose }: { value: string; onPick: 
                 type="button"
                 aria-label={e}
                 aria-pressed={e === value}
-                className={cn('grid aspect-square place-items-center rounded-2xl text-2xl transition hover:bg-surface-3 active:scale-90', e === value ? 'bg-brand/20 ring-2 ring-brand' : 'bg-surface-2')}
+                className={cn('grid aspect-square place-items-center rounded-lg text-2xl transition-colors hover:bg-surface-3', e === value ? 'bg-brand/10 ring-2 ring-brand' : 'bg-surface-2')}
                 onClick={() => {
                   onPick(e)
                   onClose()

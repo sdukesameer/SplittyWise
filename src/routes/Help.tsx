@@ -50,7 +50,7 @@ export default function Help() {
   const row = (title: string, text: string, go?: Go, mark?: number) => {
     const body = (
       <>
-        {mark && <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand/15 text-sm font-bold text-brand-ink">{mark}</span>}
+        {mark && <span className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-2 text-sm text-ink-2">{mark}</span>}
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{title}</span>
           <span className="block text-sm text-ink-3">{text}</span>
@@ -60,7 +60,7 @@ export default function Help() {
     )
     const cls = 'flex w-full items-center gap-3 px-4 py-3 text-left'
     return go ? (
-      <button key={title} type="button" className={cn(cls, 'transition hover:bg-surface-2')} onClick={() => run(go)}>
+      <button key={title} type="button" className={cn(cls, 'transition-colors hover:bg-surface-2')} onClick={() => run(go)}>
         {body}
       </button>
     ) : (
@@ -74,20 +74,20 @@ export default function Help() {
     <div className="mx-auto max-w-2xl space-y-6">
       <BackBar to="/account" label="Account" />
       <section>
-        <h2 className="mb-2 px-1 font-semibold">Your first five minutes</h2>
+        <h2 className="mb-2 px-1 font-medium">Your first five minutes</h2>
         <div className="card divide-y divide-line overflow-hidden">{FIRST.map(([t, x, go], i) => row(t, x, go, i + 1))}</div>
       </section>
       <section>
-        <h2 className="mb-2 px-1 font-semibold">How things work</h2>
+        <h2 className="mb-2 px-1 font-medium">How things work</h2>
         <div className="card divide-y divide-line overflow-hidden">{TOPICS.map(([t, x, go]) => row(t, x, go))}</div>
       </section>
       <section className="hidden md:block">
-        <h2 className="mb-2 px-1 font-semibold">Keyboard</h2>
+        <h2 className="mb-2 px-1 font-medium">Keyboard</h2>
         <div className="card divide-y divide-line px-4 text-sm">
           {KEYS.map(([k, what]) => (
             <div key={k} className="flex justify-between py-2.5">
               <span className="text-ink-2">{what}</span>
-              <kbd className="font-sans font-semibold">{k}</kbd>
+              <kbd className="font-sans font-medium">{k}</kbd>
             </div>
           ))}
         </div>

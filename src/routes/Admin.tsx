@@ -154,7 +154,7 @@ function Item({ title, sub, children }: { title: ReactNode; sub?: ReactNode; chi
     </div>
   )
 }
-const Pill = ({ bad, children }: { bad?: boolean; children: ReactNode }) => <span className={cn('ml-1 rounded-full px-2 py-0.5 text-[11px] font-semibold', bad ? 'bg-bad/15 text-bad' : 'bg-brand/15 text-brand-ink')}>{children}</span>
+const Pill = ({ bad, children }: { bad?: boolean; children: ReactNode }) => <span className={cn('ml-1 rounded px-1.5 py-0.5 text-xs', bad ? 'bg-bad/10 text-bad' : 'bg-surface-2 text-ink-2')}>{children}</span>
 
 /* ------------------------------- overview -------------------------------- */
 
@@ -181,7 +181,7 @@ function Overview() {
         {tiles.map((t) => (
           <div key={t.k} className={cn('card p-4', t.warn && 'border-bad/40')}>
             <p className="text-xs text-ink-3">{t.k}</p>
-            <p className={cn('mt-1 truncate font-display text-xl font-semibold', t.warn && 'text-bad')}>{t.v}</p>
+            <p className={cn('mt-1 truncate text-xl font-medium', t.warn && 'text-bad')}>{t.v}</p>
             <p className="mt-0.5 text-xs text-ink-3">{t.note}</p>
           </div>
         ))}
@@ -192,7 +192,7 @@ function Overview() {
 }
 
 const SERIES = [
-  { key: 'expenses', label: 'Expenses', tone: 'bg-brand' },
+  { key: 'expenses', label: 'Expenses', tone: 'bg-ink-3' },
   { key: 'signups', label: 'Signups', tone: 'bg-good' },
   { key: 'errors', label: 'Failures', tone: 'bg-bad' },
 ] as const
@@ -207,7 +207,7 @@ function Days({ series }: { series: NonNullable<Stats['series']> }) {
   return (
     <section className="card card-pad">
       <div className="mb-4 flex items-baseline justify-between">
-        <h2 className="font-semibold">Last 30 days</h2>
+        <h2 className="font-medium">Last 30 days</h2>
         <span className="text-sm text-ink-3">{new Date(day.day).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
       </div>
       <div className="space-y-4" onPointerLeave={() => setAt(null)}>
@@ -217,7 +217,7 @@ function Days({ series }: { series: NonNullable<Stats['series']> }) {
             <div key={s.key}>
               <p className="mb-1 flex justify-between text-sm">
                 <span className="text-ink-2">{s.label}</span>
-                <span className="num font-semibold">{n(day[s.key])}</span>
+                <span className="num font-medium">{n(day[s.key])}</span>
               </p>
               <div className="flex h-12 items-end gap-0.5">
                 {series.map((d, j) => (
@@ -280,8 +280,8 @@ function People() {
 
 function Fold({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   return (
-    <details className="rounded-2xl border border-line" open={count > 0 && count <= 6}>
-      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">
+    <details className="rounded-lg border border-line" open={count > 0 && count <= 6}>
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
         {title} <span className="font-normal text-ink-3">{count ? n(count) : 'none'}</span>
       </summary>
       {count > 0 && <div className="divide-y divide-line border-t border-line">{children}</div>}
@@ -329,7 +329,7 @@ function PersonSheet({ id, onClose }: { id: string; onClose: () => void }) {
       ) : (
         <div className="space-y-3">
           {!!d.errors?.length && (
-            <p className="rounded-2xl border border-warn/30 bg-warn/10 px-4 py-3 text-sm">
+            <p className="rounded-lg border border-warn/30 bg-warn/10 px-4 py-3 text-sm">
               {n(d.errors.length)} {d.errors.length === 1 ? 'failure' : 'failures'} reported. Latest: {d.errors[0].message}
             </p>
           )}
@@ -480,7 +480,7 @@ function LinkSheet({ title, text, action, email, link, onClose }: LinkOut & { on
   }
   return (
     <Sheet open onClose={onClose} title={title} subtitle={text} size="sm">
-      <code className="block max-h-40 overflow-y-auto rounded-2xl bg-surface-2 p-3 text-xs break-all select-all">{link}</code>
+      <code className="block max-h-40 overflow-y-auto rounded-lg bg-surface-2 p-3 text-xs break-all select-all">{link}</code>
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Button variant="secondary" icon={<Copy className="size-4" />} onClick={copy}>
           Copy
@@ -688,7 +688,7 @@ function Failures() {
                 {g.source && ` · ${g.source}`}
               </span>
             </summary>
-            <pre className="mt-2 overflow-x-auto rounded-xl bg-surface-2 p-3 text-xs">{g.stack || 'No stack recorded'}</pre>
+            <pre className="mt-2 overflow-x-auto rounded-md bg-surface-2 p-3 text-xs">{g.stack || 'No stack recorded'}</pre>
           </details>
         ))}
       </div>

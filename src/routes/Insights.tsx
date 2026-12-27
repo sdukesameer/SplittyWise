@@ -33,7 +33,7 @@ export default function Insights() {
             <X className="size-4" /> Show everything
           </Link>
         </BackBar>
-        <h1 className="mb-4 text-2xl font-semibold">{friend ? `With ${name}` : name}</h1>
+        <h1 className="mb-4 text-2xl font-medium">{friend ? `With ${name}` : name}</h1>
         <ChartBlock scope={scope} totalLabel={friend ? 'Spent together' : 'Group spending'} ofLabel={friend ? 'what you spent together' : 'what the group spent'} />
       </div>
     )
@@ -88,10 +88,10 @@ function Headline() {
 
   return (
     <>
-      <section className="aurora animate-rise rounded-[28px] p-6">
-        <p className="text-sm text-white/70">Your share in {now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</p>
-        <Money paise={current} className="mt-1 block font-display text-4xl font-semibold" />
-        <p className="mt-2 text-sm text-white/80">
+      <section className="card p-5 sm:p-6">
+        <p className="text-sm text-ink-2">Your share in {now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</p>
+        <Money paise={current} className="mt-1 block text-4xl font-medium tracking-tight" />
+        <p className="mt-2 text-sm text-ink-2">
           {line}
           {last.paise > 0 && change >= 5 && (
             <>
@@ -102,7 +102,7 @@ function Headline() {
         </p>
       </section>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {top && <Stat label="Most of it" value={top.label} note={`${money(top.paise)} · ${Math.round((top.paise / Math.max(1, current)) * 100)}% of the month`} />}
+        {top && <Stat className="col-span-2 sm:col-span-1" label="Most of it" value={top.label} note={`${money(top.paise)} · ${Math.round((top.paise / Math.max(1, current)) * 100)}% of the month`} />}
         <Stat label="Monthly average" value={<Money paise={average} />} note={`over ${started.length} ${started.length === 1 ? 'month' : 'months'}`} />
         <Stat label="A day, so far" value={<Money paise={Math.round(current / day)} />} note={`over ${day} ${day === 1 ? 'day' : 'days'}`} />
       </div>
@@ -117,8 +117,8 @@ function Budgets() {
   return (
     <section className="card card-pad">
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="font-semibold">Budgets this month</h3>
-        <Link to="/categories" className="text-sm font-semibold text-brand-ink hover:underline">
+        <h3 className="font-medium">Budgets this month</h3>
+        <Link to="/categories" className="text-sm font-medium text-brand-ink hover:underline">
           Change
         </Link>
       </div>

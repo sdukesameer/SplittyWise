@@ -1,39 +1,40 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
-@import '@fontsource-variable/outfit';
 
 @custom-variant light (&:where([data-theme='light'], [data-theme='light'] *));
 
 /* Every colour is a token, so the light theme is a handful of reassignments. */
 @theme {
-  --color-bg: #0b0d17;
-  --color-bg-2: #10131f;
-  --color-surface: #151827;
-  --color-surface-2: #1c2033;
-  --color-surface-3: #252a40;
-  --color-line: rgb(255 255 255 / 0.07);
-  --color-line-strong: rgb(255 255 255 / 0.13);
-  --color-ink: #eef0f8;
-  --color-ink-2: #a4aac2;
-  --color-ink-3: #6c7290;
+  --color-bg: #141415;
+  --color-bg-2: #0f0f10;
+  --color-surface: #19191b;
+  --color-surface-2: #232325;
+  --color-surface-3: #2e2e31;
+  --color-line: rgb(237 237 237 / 0.08);
+  --color-line-strong: rgb(237 237 237 / 0.16);
+  --color-ink: #ededed;
+  --color-ink-2: #a8a8ad;
+  --color-ink-3: #919197;
 
-  --color-brand: #7c6cff;
-  --color-brand-2: #c056ff;
-  --color-brand-ink: #b9b0ff;
-  --color-good: #34d399;
-  --color-warn: #fbbf24;
-  --color-bad: #fb7185;
-  --color-info: #38bdf8;
+  /* The orange of the app icon. For actions and selection, never an amount. */
+  --color-brand: #ff7a4d;
+  --color-on-brand: #1f0d05;
+  --color-brand-ink: #ff9b78;
+  --color-good: #4cc38a;
+  --color-warn: #e3b341;
+  /* Rose rather than red, so "you owe" is not mistaken for the accent. */
+  --color-bad: #f2778b;
+  --color-info: #7cb7e8;
+  --color-paper: #efe8dc;
 
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'Outfit Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
 
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --animate-fade-in: fade-in 0.35s var(--ease-out-expo) both;
-  --animate-rise: rise 0.5s var(--ease-out-expo) both;
-  --animate-pop: pop 0.35s var(--ease-spring) both;
-  --animate-sheet: sheet 0.42s var(--ease-out-expo) both;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: var(--ease-out);
+  --animate-fade-in: fade-in 0.2s var(--ease-out) both;
+  --animate-rise: rise 0.3s var(--ease-out) both;
+  --animate-sheet: sheet 0.35s var(--ease-out) both;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-pulse-ring: pulse-ring 1.4s ease-out infinite;
 
@@ -42,11 +43,7 @@
     to { opacity: 1 }
   }
   @keyframes rise {
-    from { opacity: 0; transform: translateY(12px) }
-    to { opacity: 1; transform: none }
-  }
-  @keyframes pop {
-    from { opacity: 0; transform: scale(0.92) }
+    from { opacity: 0; transform: translateY(8px) }
     to { opacity: 1; transform: none }
   }
   @keyframes sheet {
@@ -58,29 +55,31 @@
     to { background-position: 200% 0 }
   }
   @keyframes pulse-ring {
-    0% { box-shadow: 0 0 0 0 rgb(251 113 133 / 0.55) }
-    100% { box-shadow: 0 0 0 22px rgb(251 113 133 / 0) }
+    0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-bad) 55%, transparent) }
+    100% { box-shadow: 0 0 0 16px transparent }
   }
 }
 
 @layer base {
   [data-theme='light'] {
-    --color-bg: #f4f5fb;
-    --color-bg-2: #eceef7;
+    --color-bg: #fafafa;
+    --color-bg-2: #f4f4f5;
     --color-surface: #ffffff;
-    --color-surface-2: #f2f3f9;
-    --color-surface-3: #e7e9f3;
-    --color-line: rgb(20 24 48 / 0.08);
-    --color-line-strong: rgb(20 24 48 / 0.15);
-    --color-ink: #141729;
-    --color-ink-2: #4c5270;
-    --color-ink-3: #828aa6;
-    --color-brand: #5b4cf0;
-    --color-brand-ink: #5141e0;
-    --color-good: #059669;
-    --color-warn: #d97706;
-    --color-bad: #e11d48;
-    --color-info: #0284c7;
+    --color-surface-2: #f4f4f5;
+    --color-surface-3: #e8e8ea;
+    --color-line: rgb(23 23 23 / 0.08);
+    --color-line-strong: rgb(23 23 23 / 0.16);
+    --color-ink: #171717;
+    --color-ink-2: #525252;
+    --color-ink-3: #66666b;
+    --color-brand: #c2410c;
+    --color-on-brand: #ffffff;
+    --color-brand-ink: #a03406;
+    --color-good: #116932;
+    --color-warn: #7a5006;
+    --color-bad: #a90f35;
+    --color-info: #045a8a;
+    --color-paper: #fdeadd;
   }
 
   html {
@@ -98,12 +97,11 @@
     min-height: 100dvh;
   }
   h1, h2, h3, h4 {
-    @apply font-display tracking-tight;
+    @apply font-medium;
   }
   :focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
-    border-radius: 8px;
   }
   ::selection {
     background: color-mix(in oklab, var(--color-brand) 40%, transparent);
@@ -138,22 +136,22 @@
 
 @layer components {
   .card {
-    @apply rounded-3xl border border-line bg-surface;
+    @apply rounded-xl border border-line bg-surface;
   }
   .card-pad {
     @apply p-4 sm:p-5;
   }
   .field {
-    @apply w-full rounded-2xl border border-line bg-surface-2 px-3.5 py-2.5 text-ink outline-none transition placeholder:text-ink-3 focus:border-brand/60 focus:bg-surface focus:ring-4 focus:ring-brand/15;
+    @apply w-full rounded-lg border border-line-strong bg-surface-2 px-3 py-2.5 text-ink outline-none transition-colors placeholder:text-ink-3 focus:border-brand focus:bg-surface focus:ring-1 focus:ring-brand;
   }
   .label {
-    @apply mb-1.5 block text-xs font-semibold tracking-wide text-ink-2 uppercase;
+    @apply mb-1.5 block text-sm text-ink-2;
   }
   .chip {
-    @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1.5 text-sm font-medium text-ink-2 transition hover:border-line-strong hover:text-ink active:scale-95;
+    @apply inline-flex shrink-0 items-center gap-1.5 h-9 rounded-lg border border-line bg-surface px-3 text-sm text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink;
   }
   .chip-on {
-    @apply border-brand/50 bg-brand/15 text-brand-ink;
+    @apply border-brand/50 bg-brand/10 text-brand-ink;
   }
   .rail {
     @apply flex gap-2 overflow-x-auto;
@@ -166,39 +164,58 @@
   .skeleton {
     background: linear-gradient(90deg, var(--color-surface-2) 25%, var(--color-surface-3) 50%, var(--color-surface-2) 75%);
     background-size: 200% 100%;
-    @apply animate-shimmer rounded-xl;
+    @apply animate-shimmer rounded-lg;
   }
   .num {
     font-variant-numeric: tabular-nums;
   }
 
-  /* The month hero: an aurora of the brand colours behind the big number. */
-  .aurora {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    background:
-      radial-gradient(120% 140% at 0% 0%, rgb(124 108 255 / 0.55), transparent 55%),
-      radial-gradient(90% 120% at 100% 0%, rgb(192 86 255 / 0.45), transparent 55%),
-      radial-gradient(120% 120% at 50% 120%, rgb(56 189 248 / 0.28), transparent 60%),
-      linear-gradient(160deg, #1b1840, #121327);
-    color: #f5f3ff;
+  /* The bill: the one bright thing on a screen, and the only thing with a torn
+     edge. Paper is light in both themes, so the text colours inside it are
+     dark in both. The stub is the piece torn off below, along the same line. */
+  .bill,
+  .bill-stub {
+    --color-line: rgb(31 27 22 / 0.14);
+    --color-line-strong: rgb(31 27 22 / 0.34);
+    --color-ink: #1f1b16;
+    --color-ink-2: #574e43;
+    --color-ink-3: #6b6155;
+    --color-brand: #b83c0a;
+    --color-on-brand: #ffffff;
+    --color-brand-ink: #9c3206;
+    --color-good: #12632f;
+    --color-bad: #a50f34;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    mask-repeat: no-repeat, repeat-x;
+    mask-size: 100% calc(100% - 11px), 240px 12px;
   }
-  .aurora::after {
+  .bill {
+    border-radius: 12px 12px 0 0;
+    padding-bottom: 12px;
+    mask-image: linear-gradient(#000, #000), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='12' preserveAspectRatio='none'%3E%3Cpath d='M0 0H240V11.3L228 2.1L217 10.2L210 3.9L197 11.5L184 4.5L173 8.3L166 2.6L158 10L149 2.7L139 9.9L132 2.8L124 10.8L113 2.5L100 9.1L90 1.1L79 8.1L71 1.7L63 7.3L52 2.8L41 7.1L31 1.6L21 9.8L10 3.3L0 11.3Z'/%3E%3C/svg%3E");
+    mask-position: top, left bottom;
+  }
+  .bill-stub {
+    border-radius: 0 0 12px 12px;
+    margin-top: -4px;
+    padding-top: 12px;
+    mask-image: linear-gradient(#000, #000), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='12' preserveAspectRatio='none'%3E%3Cpath d='M0 12H240V11.3L228 2.1L217 10.2L210 3.9L197 11.5L184 4.5L173 8.3L166 2.6L158 10L149 2.7L139 9.9L132 2.8L124 10.8L113 2.5L100 9.1L90 1.1L79 8.1L71 1.7L63 7.3L52 2.8L41 7.1L31 1.6L21 9.8L10 3.3L0 11.3Z'/%3E%3C/svg%3E");
+    mask-position: bottom, left top;
+  }
+  /* A line on it: what it is, dots, how much. */
+  .bill-line {
+    @apply flex items-baseline gap-2;
+  }
+  .bill-line::before {
     content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background-image: radial-gradient(rgb(255 255 255 / 0.09) 1px, transparent 1px);
-    background-size: 18px 18px;
-    mask-image: linear-gradient(180deg, black, transparent 80%);
+    order: 1;
+    flex: 1;
+    min-width: 16px;
+    border-bottom: 1px dotted var(--color-line-strong);
   }
-  [data-theme='light'] .aurora {
-    background:
-      radial-gradient(120% 140% at 0% 0%, rgb(124 108 255 / 0.95), transparent 55%),
-      radial-gradient(90% 120% at 100% 0%, rgb(192 86 255 / 0.8), transparent 55%),
-      radial-gradient(120% 120% at 50% 120%, rgb(56 189 248 / 0.6), transparent 60%),
-      linear-gradient(160deg, #4f46e5, #6d28d9);
+  .bill-line > :last-child {
+    order: 2;
   }
 
   /* Blur every amount when privacy mode is on (for showing the app to someone). */
@@ -217,6 +234,11 @@
 }
 .pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+
+/* One weight of line for every icon. */
+.lucide {
+  stroke-width: 1.5;
 }
 
 @media (prefers-reduced-motion: reduce) {

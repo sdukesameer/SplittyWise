@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BarChart3, BellRing, CalendarClock, Download, HandCoins, NotebookPen, Plus, Receipt, Settings, UserPlus } from 'lucide-react'
 import { useAppData } from '@/lib/app-data'
+import { cn } from '@/lib/cn'
 import { useSignedUrls } from '@/lib/ledger'
 import { downloadCsv } from '@/lib/share'
 import { openAdd, openSettle } from '@/lib/ui-store'
@@ -16,7 +17,7 @@ import { nudge, undoSettlement } from '@/features/settle/actions'
 import { WaitingPayments } from '@/features/settle/WaitingPayments'
 import { Avatar } from '@/components/Avatar'
 import { BackBar } from '@/components/BackBar'
-import { ByMonth, ExpenseRow, LedgerRow, SettledFold } from '@/components/rows'
+import { ByMonth, ExpenseRow, LedgerRow, PaymentIcon, SettledFold } from '@/components/rows'
 import { Balance, Button, Empty, Money, Notice, Progress, Segmented, Sheet, SectionTitle } from '@/components/ui'
 
 type Pane = 'expenses' | 'balances' | 'totals'
@@ -49,6 +50,7 @@ function GroupPage({ routeId }: { routeId: string }) {
   const net = summary.myNet
   const name = g?.name ?? 'Non-group expenses'
   const coverUrl = g?.cover_path ? cover[g.cover_path] : undefined
+  const quiet = coverUrl ? 'text-white/80' : 'text-ink-2'
   const close = () => setSheet(null)
 
   return (
@@ -61,30 +63,31 @@ function GroupPage({ routeId }: { routeId: string }) {
         )}
       </BackBar>
 
-      <section className="aurora animate-rise rounded-[28px] p-5 sm:p-6">
+      {/* Over a cover photo the text is white; on a plain card it is ink. */}
+      <section className={cn('card relative isolate overflow-hidden p-5 sm:p-6', coverUrl && 'text-white')}>
         {coverUrl && (
           <>
             <img src={coverUrl} alt="" className="absolute inset-0 -z-1 size-full object-cover" />
             {/* Kept dark enough that white text on top stays readable. */}
-            <span aria-hidden className="absolute inset-0 -z-1 bg-gradient-to-t from-black/85 via-black/55 to-black/35" />
+            <span aria-hidden className="absolute inset-0 -z-1 bg-gradient-to-t from-black/85 via-black/60 to-black/45" />
           </>
         )}
         <div className="flex items-center gap-4">
-          <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/15 text-3xl ring-1 ring-white/20">
-            {g?.emoji ?? '🧾'}
+          <span aria-hidden className={cn('grid size-12 shrink-0 place-items-center rounded-lg text-2xl', coverUrl ? 'bg-black/40' : 'bg-surface-2')}>
+            {g?.emoji ?? <Receipt className="size-5" />}
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-2xl font-semibold">{name}</h1>
+            <h1 className="truncate text-xl">{name}</h1>
             {gid && (
-              <p className="text-sm text-white/70">
+              <p className={cn('text-sm', quiet)}>
                 {memberIds.length} {memberIds.length === 1 ? 'person' : 'people'}
                 {g?.settle_up_day ? ` · settle up on the ${ordinalDay(g.settle_up_day)}` : ''}
               </p>
             )}
           </div>
         </div>
-        <p className="mt-5 text-sm text-white/70">{net === 0 ? 'You are all settled up here' : net > 0 ? 'Overall, you are owed' : 'Overall, you owe'}</p>
-        {net !== 0 && <Money paise={net} className="font-display text-3xl font-semibold" />}
+        <p className={cn('mt-5 text-sm', quiet)}>{net === 0 ? 'You are all settled up here' : net > 0 ? 'Overall, you are owed' : 'Overall, you owe'}</p>
+        {net !== 0 && <Money paise={net} className={cn('text-3xl font-medium tracking-tight', !coverUrl && (net > 0 ? 'text-good' : 'text-bad'))} />}
         <div className="mt-5 flex flex-wrap gap-2">
           <Button icon={<HandCoins className="size-4" />} onClick={() => openSettle({ kind: 'group', groupId: gid })}>
             Settle up
@@ -120,7 +123,7 @@ function GroupPage({ routeId }: { routeId: string }) {
       {gid && memberIds.length < 2 && (
         <Notice>
           <strong>It is just you in here.</strong> Add somebody to split with.{' '}
-          <button type="button" className="font-semibold text-brand-ink hover:underline" onClick={() => setSheet('people')}>
+          <button type="button" className="font-medium text-brand-ink hover:underline" onClick={() => setSheet('people')}>
             Add people
           </button>
         </Notice>
@@ -181,7 +184,7 @@ function ExpensesPane({ gid }: { gid: Uuid | null }) {
     return (
       <LedgerRow
         date={it.date}
-        emoji={it.emoji}
+        icon={<PaymentIcon />}
         title={it.fromUser === me ? `You paid ${to}` : `${person(it.fromUser).full_name} paid ${to}`}
         sub={it.note || 'Settled up'}
         tone="flat"
@@ -251,7 +254,7 @@ function BalancesPane({ gid, summary, me }: { gid: Uuid | null; summary: GroupSu
                   </span>
                   {p.count > 1 && <span className="block text-xs text-ink-3">{p.count} payments</span>}
                 </span>
-                <Money paise={p.paise} className="font-semibold" />
+                <Money paise={p.paise} className="font-medium" />
               </div>
             ))}
           </div>
@@ -281,7 +284,7 @@ function MemberSheet({ gid, id, onClose }: { gid: Uuid | null; id: Uuid; onClose
         ) : (
           <>
             {between > 0 ? `${name} owes you ` : `You owe ${name} `}
-            <Money paise={between} className={between > 0 ? 'font-semibold text-good' : 'font-semibold text-bad'} /> here.
+            <Money paise={between} className={between > 0 ? 'font-medium text-good' : 'font-medium text-bad'} /> here.
           </>
         )}
       </p>
@@ -311,7 +314,7 @@ function TotalsPane({ summary, memberIds }: { summary: GroupSummary; memberIds: 
     <div className="space-y-4">
       <div className="card card-pad text-center">
         <p className="text-sm text-ink-3">Spent in total</p>
-        <Money paise={summary.total} className="font-display text-3xl font-semibold" />
+        <Money paise={summary.total} className="text-3xl font-medium" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <TotalsColumn title="Who paid" map={summary.paid} ids={memberIds} />
@@ -327,7 +330,7 @@ function TotalsColumn({ title, map, ids }: { title: string; map: Record<Uuid, nu
   const top = Math.max(1, ...sorted.map((id) => map[id] ?? 0))
   return (
     <section className="card card-pad">
-      <h2 className="mb-3 font-semibold">{title}</h2>
+      <h2 className="mb-3 font-medium">{title}</h2>
       <div className="space-y-3">
         {sorted.map((id) => (
           <div key={id}>
@@ -335,7 +338,7 @@ function TotalsColumn({ title, map, ids }: { title: string; map: Record<Uuid, nu
               <span className="truncate text-ink-2">{person(id).full_name}</span>
               <Money paise={map[id] ?? 0} className="font-medium" />
             </div>
-            <Progress value={(map[id] ?? 0) / top} tone="bg-brand" />
+            <Progress value={(map[id] ?? 0) / top} tone="bg-ink-3" />
           </div>
         ))}
       </div>

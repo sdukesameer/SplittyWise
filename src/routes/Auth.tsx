@@ -6,7 +6,9 @@ import { humanize, isEmail, MIN_PASSWORD } from '@/lib/auth-errors'
 import { incoming, readPendingInvite } from '@/lib/legacy-links'
 import { toast } from '@/lib/toast'
 import { Button, Field, Notice } from '@/components/ui'
+import { BillLine } from '@/components/Bill'
 import { Logo } from '@/components/Logo'
+import { cn } from '@/lib/cn'
 
 type Mode = 'signin' | 'signup' | 'verify' | 'forgot'
 
@@ -16,6 +18,13 @@ const FEATURES = [
   { icon: Calculator, title: 'Split it any way', text: 'Equally, by amount, percent, shares, or item by item.' },
   { icon: Repeat, title: 'Rent posts itself', text: 'Repeating expenses are added at midnight, app closed or not.' },
   { icon: WifiOff, title: 'Works offline', text: 'Add with no signal. It syncs when you are back.' },
+]
+
+const EXAMPLE = [
+  ['Paneer tikka', '₹460'],
+  ['Dal makhani', '₹380'],
+  ['Butter naan ×4', '₹240'],
+  ['Veg biryani', '₹420'],
 ]
 
 export function AuthScreen() {
@@ -32,39 +41,36 @@ export function AuthScreen() {
   const shared = { email, setEmail, onMode: setMode }
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
-      <section className="aurora relative hidden flex-col justify-between p-12 lg:flex">
+      <section className="hidden flex-col justify-between gap-10 border-r border-line bg-bg-2 p-12 lg:flex">
         <div className="flex items-center gap-3">
-          <Logo className="size-11" />
-          <span className="font-display text-2xl font-semibold">SplittyWise</span>
+          <Logo className="size-9" />
+          <span className="text-lg font-medium">SplittyWise</span>
         </div>
-        <div className="max-w-lg">
-          <h1 className="font-display text-5xl leading-[1.05] font-semibold">
-            Split the bill,
-            <br />
-            <span className="bg-gradient-to-r from-white to-violet-200 bg-clip-text text-transparent">keep the friends.</span>
-          </h1>
-          <div className="mt-10 grid gap-4">
-            {FEATURES.map(({ icon: Icon, title, text }, i) => (
-              <div key={title} className="flex animate-rise gap-4" style={{ animationDelay: `${i * 70}ms` }}>
-                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white/12 ring-1 ring-white/20">
-                  <Icon className="size-5" />
-                </span>
-                <div>
-                  <p className="font-semibold">{title}</p>
-                  <p className="text-sm text-white/70">{text}</p>
-                </div>
-              </div>
-            ))}
+        <div className="grid items-center gap-12 xl:grid-cols-2">
+          <div>
+            <h1 className="text-4xl leading-[1.1] tracking-tight xl:text-5xl">Split the bill, keep the friends</h1>
+            <ul className="mt-10 space-y-5">
+              {FEATURES.map(({ icon: Icon, title, text }) => (
+                <li key={title} className="flex gap-3">
+                  <Icon className="mt-0.5 size-4.5 shrink-0 text-ink-3" />
+                  <div>
+                    <p>{title}</p>
+                    <p className="mt-0.5 text-sm text-ink-3">{text}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
+          <TornBill />
         </div>
-        <p className="text-xs text-white/50">You see only what you are part of. The database enforces it.</p>
+        <p className="text-sm text-ink-3">You see only what you are part of. The database enforces it.</p>
       </section>
 
       <section className="flex items-center justify-center px-5 py-10">
-        <div className="w-full max-w-sm animate-rise">
+        <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <Logo className="size-11" />
-            <span className="font-display text-2xl font-semibold">SplittyWise</span>
+            <Logo className="size-9" />
+            <span className="text-lg font-medium">SplittyWise</span>
           </div>
           {mode === 'signin' && <SignIn {...shared} />}
           {mode === 'signup' && <SignUp {...shared} />}
@@ -72,6 +78,36 @@ export function AuthScreen() {
           {mode === 'forgot' && <Forgot {...shared} />}
         </div>
       </section>
+    </div>
+  )
+}
+
+/** What the app does, as a picture: one dinner bill, torn three ways. */
+function TornBill() {
+  return (
+    <div aria-hidden className="mx-auto hidden w-full max-w-sm select-none xl:block">
+      <div className="bill">
+        <div className="space-y-2 px-6 pt-6 pb-5">
+          <p className="mb-4 text-lg">Friday dinner</p>
+          {EXAMPLE.map(([item, price]) => (
+            <BillLine key={item} label={item}>
+              {price}
+            </BillLine>
+          ))}
+          <p className="flex items-baseline justify-between border-t border-dashed border-line-strong pt-4 text-2xl font-medium">
+            <span>Total</span>
+            <span className="num">₹1,500</span>
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {['Asha', 'Ravi', 'Meera'].map((name, i) => (
+          <div key={name} className={cn('bill-stub', ['-rotate-3', 'translate-y-2 rotate-1', 'rotate-4'][i])}>
+            <p className="px-4 pt-2 text-sm text-ink-2">{name}</p>
+            <p className="num px-4 pb-4 text-lg font-medium">₹500</p>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -85,7 +121,7 @@ interface FormProps {
 function Heading({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div>
-      <h2 className="text-3xl font-semibold">{title}</h2>
+      <h2 className="text-2xl font-medium">{title}</h2>
       <p className="mt-1 text-sm text-ink-3">{children}</p>
     </div>
   )
@@ -118,7 +154,7 @@ function SignIn({ email, setEmail, onMode }: FormProps) {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Heading title="Welcome back">Log in to see where you stand.</Heading>
+      <Heading title="Log in">See who owes you, and who you owe.</Heading>
       {error && <Notice tone="bad">{error}</Notice>}
       <EmailField email={email} setEmail={setEmail} autoFocus />
       <Field label="Password">
@@ -134,7 +170,7 @@ function SignIn({ email, setEmail, onMode }: FormProps) {
       </Button>
       <p className="pt-2 text-center text-sm text-ink-3">
         New here?{' '}
-        <button type="button" className="font-semibold text-brand-ink hover:underline" onClick={() => onMode('signup')}>
+        <button type="button" className="font-medium text-brand-ink hover:underline" onClick={() => onMode('signup')}>
           Create an account
         </button>
       </p>
@@ -211,7 +247,7 @@ function SignUp({ email, setEmail, onMode }: FormProps) {
       </Button>
       <p className="text-center text-sm text-ink-3">
         Already have one?{' '}
-        <button type="button" className="font-semibold text-brand-ink hover:underline" onClick={() => onMode('signin')}>
+        <button type="button" className="font-medium text-brand-ink hover:underline" onClick={() => onMode('signin')}>
           Log in
         </button>
       </p>
@@ -303,8 +339,8 @@ export function ResetPassword() {
 
   return (
     <div className="grid min-h-dvh place-items-center px-5">
-      <form onSubmit={submit} className="card card-pad w-full max-w-sm animate-pop space-y-4">
-        <Logo className="size-11" />
+      <form onSubmit={submit} className="card card-pad w-full max-w-sm space-y-4">
+        <Logo className="size-9" />
         <Heading title="Set a new password">{user?.email ? `For ${user.email}.` : 'Choose something you will remember.'}</Heading>
         {error && <Notice tone="bad">{error}</Notice>}
         <Field label="New password" hint={`At least ${MIN_PASSWORD} characters`}>

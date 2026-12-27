@@ -246,7 +246,7 @@ function FriendSettle({ friendId }: { friendId: Uuid }) {
         </Button>
       }
     >
-      <div className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line">
+      <div className="mt-2 divide-y divide-line overflow-hidden rounded-lg border border-line">
         {parts.map((x) => (
           <button
             key={x.groupId ?? NO_GROUP}
@@ -258,7 +258,7 @@ function FriendSettle({ friendId }: { friendId: Uuid }) {
               <span className="block truncate font-medium">{x.label}</span>
               <span className="text-xs text-ink-3">{x.amount > 0 ? 'they pay you' : 'you pay them'} · tap for just this one</span>
             </span>
-            <Money paise={x.amount} className={cn('font-semibold', x.amount > 0 ? 'text-good' : 'text-bad')} />
+            <Money paise={x.amount} className={cn('font-medium', x.amount > 0 ? 'text-good' : 'text-bad')} />
           </button>
         ))}
       </div>
@@ -305,7 +305,7 @@ function GroupPlan({ groupId }: { groupId: Uuid | null }) {
         </Empty>
       )}
       {mine.length > 0 && (
-        <div className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line">
+        <div className="mt-2 divide-y divide-line overflow-hidden rounded-lg border border-line">
           {mine.map((t) => {
             const other = t.from === me ? t.to : t.from
             return (
@@ -320,7 +320,7 @@ function GroupPlan({ groupId }: { groupId: Uuid | null }) {
                   <span className="block truncate font-medium">{sentence(t)}</span>
                   <span className="text-xs text-ink-3">Tap to record it</span>
                 </span>
-                <Money paise={t.amount} className={cn('font-semibold', t.from === me ? 'text-bad' : 'text-good')} />
+                <Money paise={t.amount} className={cn('font-medium', t.from === me ? 'text-bad' : 'text-good')} />
               </button>
             )
           })}
@@ -328,8 +328,8 @@ function GroupPlan({ groupId }: { groupId: Uuid | null }) {
       )}
       {others.length > 0 && (
         <>
-          <h3 className="mt-5 mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">Not involving you</h3>
-          <div className="divide-y divide-line rounded-2xl border border-line">
+          <h3 className="mt-5 mb-2 text-sm text-ink-3">Not involving you</h3>
+          <div className="divide-y divide-line rounded-lg border border-line">
             {others.map((t) => (
               <div key={`${t.from}|${t.to}`} className="flex items-center gap-3 px-4 py-3 text-sm text-ink-2">
                 <span className="min-w-0 flex-1 truncate">{sentence(t)}</span>

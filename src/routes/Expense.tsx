@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Pencil, Repeat2, Send, Trash2, X } from 'lucide-react'
+import { ArrowRight, Pencil, Receipt, Repeat2, Send, Trash2, X } from 'lucide-react'
 import { useAppData } from '@/lib/app-data'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
@@ -12,6 +12,7 @@ import { formatDate } from '@/domain/dates'
 import { money, toPaise } from '@/domain/money'
 import type { Expense as ExpenseRow, Uuid } from '@/domain/types'
 import { Avatar } from '@/components/Avatar'
+import { Bill } from '@/components/Bill'
 import { BackBar } from '@/components/BackBar'
 import { Button, Empty, IconButton, Money, Spinner } from '@/components/ui'
 
@@ -30,7 +31,7 @@ export default function Expense() {
       <div className="mx-auto max-w-2xl">
         <BackBar to="/" label="Home" />
         <div className="card">
-          <Empty icon="🤷" title="This expense is gone">
+          <Empty icon={<Receipt className="size-6" />} title="This expense is gone">
             It was deleted, or you are no longer part of it. Deleted expenses wait in Trash for thirty days.
           </Empty>
         </div>
@@ -78,36 +79,41 @@ function Detail({ e }: { e: ExpenseRow }) {
     <div className="mx-auto max-w-2xl space-y-5">
       <BackBar to={group ? `/groups/${group.id}` : '/'} label={group?.name ?? 'Home'}>
         <IconButton label="Edit" onClick={() => openEdit(e.id)}>
-          <Pencil className="size-[18px]" />
+          <Pencil className="size-4.5" />
         </IconButton>
         <IconButton label="Delete" className="hover:text-bad" disabled={busy} onClick={remove}>
-          <Trash2 className="size-[18px]" />
+          <Trash2 className="size-4.5" />
         </IconButton>
       </BackBar>
 
-      <section className="aurora animate-rise rounded-[28px] p-6 text-center">
-        <span aria-hidden className="mx-auto grid size-16 place-items-center rounded-3xl bg-white/15 text-4xl ring-1 ring-white/20">
-          {e.emoji || '🧾'}
-        </span>
-        <h1 className="mt-3 text-xl font-semibold break-words">{e.description}</h1>
-        <Money paise={toPaise(e.amount)} className="mt-1 block font-display text-4xl font-semibold" />
-        <p className="mt-2 text-sm text-white/70">
+      <Bill
+        stub={
+          <p className="font-medium">
+            {!mine ? (
+              'You are not in this one'
+            ) : delta === 0 ? (
+              'This changed nothing between you'
+            ) : (
+              <span className="bill-line">
+                <span>{delta > 0 ? 'You lent' : payers.length === 1 ? `You owe ${firstName(e.payer_id)}` : 'You owe'}</span>
+                <Money paise={delta} className={delta > 0 ? 'text-good' : 'text-bad'} />
+              </span>
+            )}
+          </p>
+        }
+      >
+        <div className="flex items-start gap-3">
+          <span aria-hidden className="text-2xl leading-7">
+            {e.emoji || <Receipt className="mt-0.5 size-6" />}
+          </span>
+          <h1 className="min-w-0 text-lg break-words">{e.description}</h1>
+        </div>
+        <Money paise={toPaise(e.amount)} className="mt-3 block text-4xl font-medium tracking-tight" />
+        <p className="mt-2 text-sm text-ink-2">
           {payers.length > 1 ? `${payers.length} people paid` : e.payer_id === me ? 'You paid' : `${person(e.payer_id).full_name} paid`} · {formatDate(e.expense_date)}
           {group && ` · ${group.name}`}
         </p>
-        <p className="mt-4 inline-block rounded-full bg-white/15 px-4 py-1.5 text-sm font-semibold ring-1 ring-white/20">
-          {!mine ? (
-            'You are not in this one'
-          ) : delta === 0 ? (
-            'This changed nothing between you'
-          ) : (
-            <>
-              {delta > 0 ? 'You lent ' : payers.length === 1 ? `You owe ${firstName(e.payer_id)} ` : 'You owe '}
-              <Money paise={delta} />
-            </>
-          )}
-        </p>
-      </section>
+      </Bill>
 
       <section className="card divide-y divide-line overflow-hidden">
         {people.map((id) => (
@@ -119,7 +125,7 @@ function Detail({ e }: { e: ExpenseRow }) {
             </span>
             <span className="text-right text-sm">
               <span className="block text-[11px] text-ink-3">share</span>
-              <Money paise={owed[id] ?? 0} className="font-semibold" />
+              <Money paise={owed[id] ?? 0} className="font-medium" />
             </span>
           </div>
         ))}
@@ -127,7 +133,7 @@ function Detail({ e }: { e: ExpenseRow }) {
 
       {items.length > 0 && (
         <section>
-          <h2 className="mb-2 px-1 text-sm font-semibold text-ink-2">What was in it</h2>
+          <h2 className="mb-2 px-1 text-sm font-medium text-ink-2">What was in it</h2>
           <div className="card divide-y divide-line overflow-hidden">
             {items.map((r, i) => (
               <div key={i} className="flex items-center gap-3 px-4 py-2.5 text-sm">
@@ -194,7 +200,7 @@ function Comments({ expenseId }: { expenseId: Uuid }) {
 
   return (
     <section>
-      <h2 className="mb-2 px-1 text-sm font-semibold text-ink-2">Comments</h2>
+      <h2 className="mb-2 px-1 text-sm font-medium text-ink-2">Comments</h2>
       <div className="card card-pad space-y-4">
         {error ? (
           <p className="text-sm text-ink-3">Could not load the comments.</p>
@@ -208,7 +214,7 @@ function Comments({ expenseId }: { expenseId: Uuid }) {
             <Avatar id={c.author_id} size="sm" />
             <div className="min-w-0 flex-1">
               <p className="text-xs text-ink-3">
-                <span className="font-semibold text-ink-2">{person(c.author_id).full_name}</span> · {timeAgo(c.created_at)}
+                <span className="font-medium text-ink-2">{person(c.author_id).full_name}</span> · {timeAgo(c.created_at)}
               </p>
               <p className="text-sm break-words whitespace-pre-wrap">{c.body}</p>
             </div>
@@ -252,7 +258,7 @@ function History({ expenseId }: { expenseId: Uuid }) {
   }
   return (
     <section>
-      <h2 className="mb-2 px-1 text-sm font-semibold text-ink-2">What changed</h2>
+      <h2 className="mb-2 px-1 text-sm font-medium text-ink-2">What changed</h2>
       <div className="card divide-y divide-line overflow-hidden">
         {data.map((h) => (
           <div key={h.id} className="flex gap-3 px-4 py-3 text-sm">

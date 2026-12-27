@@ -11,7 +11,7 @@ export function BackBar({ to, label, children }: { to: string; label: string; ch
     <div className="mb-4 flex min-h-9 items-center gap-1">
       <button
         type="button"
-        className="-ml-2 inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-sm font-medium text-ink-2 hover:bg-surface-2 hover:text-ink"
+        className="-ml-2 inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-ink-2 hover:bg-surface-2 hover:text-ink"
         onClick={() => (key === 'default' ? navigate(to, { replace: true }) : navigate(-1))}
       >
         <ChevronLeft className="size-4" /> {key === 'default' ? label : 'Back'}

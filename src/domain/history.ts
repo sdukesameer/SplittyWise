@@ -29,7 +29,6 @@ export interface PairSettlementItem {
   id: Uuid
   date: IsoDate
   sortKey: string
-  emoji: string
   title: string
   note: string
   /** What went to each group. Settling everything at once covers several. */
@@ -79,7 +78,6 @@ export function pairLedger(L: Pick<Ledger, 'me' | 'expenses' | 'settlements'>, f
       id: s.id,
       date: s.settled_on,
       sortKey: s.settled_on + 'T' + (s.created_at || ''),
-      emoji: '✅',
       title: b.from === me ? 'You paid them' : 'They paid you',
       note: s.note || '',
       parts: b.rows.map((r) => ({ id: r.id, groupId: r.group_id ?? null, paise: toPaise(r.amount) })),
@@ -96,7 +94,6 @@ export interface GroupSettlementItem {
   id: Uuid
   date: IsoDate
   sortKey: string
-  emoji: string
   note: string
   fromUser: Uuid
   toUser: Uuid
@@ -127,8 +124,7 @@ export function groupSettlements(L: Pick<Ledger, 'me' | 'settlements'>, gid: Uui
         id: s.id,
         date: s.settled_on,
         sortKey: s.settled_on + 'T' + (s.created_at || ''),
-        emoji: '✅',
-        note: s.note || '',
+          note: s.note || '',
         fromUser: s.from_user,
         toUser: s.to_user,
         amount: paise,

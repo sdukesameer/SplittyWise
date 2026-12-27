@@ -23,7 +23,7 @@ export function SplitEditor({ f, set }: { f: FormState; set: (next: FormState) =
   const canSave = f.mode !== 'equal' && f.amountPaise > 0
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-line">
+    <section className="overflow-hidden rounded-lg border border-line">
       <div className="rail border-b border-line p-2" role="radiogroup" aria-label="How to split">
         {SPLIT_MODES.map((m) => (
           <button key={m.key} type="button" role="radio" aria-checked={m.key === f.mode} className={cn('chip', m.key === f.mode && 'chip-on')} onClick={() => set(withMode(f, L, m.key))}>
@@ -88,7 +88,7 @@ function PersonRow({ id, f, set, amount, name }: { id: Uuid; f: FormState; set: 
         type="button"
         role="checkbox"
         aria-checked={on}
-        className={cn(row, 'transition hover:bg-surface-2', !on && 'opacity-55')}
+        className={cn(row, 'transition-colors hover:bg-surface-2', !on && 'opacity-55')}
         onClick={() => set({ ...f, included: { ...f.included, [id]: !on } })}
       >
         <Avatar id={id} size="sm" />
@@ -119,7 +119,7 @@ function NumberField({ value, max, decimals, suffix, label, onValue }: { value: 
   const read = (t: string) => Math.min(max, (decimals ? parseFloat(t) : parseInt(t, 10)) || 0)
   const shown = typing !== null && read(typing) === (value ?? 0) ? typing : value ? String(value) : ''
   return (
-    <span className="flex w-20 items-center gap-1 rounded-xl border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60">
+    <span className="flex w-20 items-center gap-1 rounded-md border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60">
       <input
         className="num w-full min-w-0 bg-transparent text-right outline-none focus-visible:outline-none"
         type="text"

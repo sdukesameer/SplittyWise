@@ -101,7 +101,7 @@ function RuleRow({ rule, onEdit, reload }: { rule: RecurringRule; onEdit: () => 
 
   const face = (
     <>
-      <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-surface-2 text-xl">
+      <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-lg bg-surface-2 text-xl">
         {rule.emoji || '🔁'}
       </span>
       <span className="min-w-0 flex-1">
@@ -117,7 +117,7 @@ function RuleRow({ rule, onEdit, reload }: { rule: RecurringRule; onEdit: () => 
         </span>
         {issue && <span className="mt-1 block text-xs font-medium text-bad">{issue}</span>}
       </span>
-      <Money paise={toPaise(rule.amount)} className="text-sm font-semibold" />
+      <Money paise={toPaise(rule.amount)} className="text-sm font-medium" />
     </>
   )
   return (
@@ -269,7 +269,7 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
 
         <div>
           <span className="label">Split between</span>
-          <div className="overflow-hidden rounded-2xl border border-line">
+          <div className="overflow-hidden rounded-lg border border-line">
             <div className="flex flex-wrap items-center gap-3 border-b border-line p-2.5">
               <Segmented size="sm" value={d.mode} onChange={setMode} options={[{ value: 'equal', label: 'Equally' }, { value: 'exact', label: 'Exact amounts' }]} />
             </div>

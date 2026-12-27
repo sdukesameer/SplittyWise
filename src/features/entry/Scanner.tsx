@@ -155,7 +155,7 @@ export function Scanner({ people, items, onApply, onClose }: { people: Uuid[]; i
       {stage.at === 'reading' && (
         <div className="flex flex-col items-center py-14 text-center" aria-live="polite">
           <Spinner className="size-9 text-brand-ink" />
-          <h3 className="mt-4 font-semibold">Reading {stage.many ? 'the pictures' : 'the receipt'}</h3>
+          <h3 className="mt-4 font-medium">Reading {stage.many ? 'the pictures' : 'the receipt'}</h3>
           <p className="mt-1 text-sm text-ink-3">{stage.hint}</p>
         </div>
       )}
@@ -207,10 +207,10 @@ function Pick({ onPick, onPaste, onHand }: { onPick: () => void; onPaste: () => 
   }, [])
   return (
     <div className="flex flex-col items-center py-4 text-center">
-      <span className="grid size-16 place-items-center rounded-3xl bg-gradient-to-br from-brand to-brand-2 text-white shadow-lg shadow-brand/30">
-        <ReceiptText className="size-8" />
+      <span className="grid size-14 place-items-center rounded-xl bg-surface-2 text-ink-2">
+        <ReceiptText className="size-6" />
       </span>
-      <h3 className="mt-4 font-semibold">Pick your screenshots</h3>
+      <h3 className="mt-4 font-medium">Pick your screenshots</h3>
       <p className="mt-1 max-w-sm text-sm text-ink-3">An order screen from Zepto, Blinkit, Instamart, BigBasket or Swiggy, or a photo of a bill. Up to {MAX_SHOTS}, read together as one order.</p>
       <div className="mt-5 w-full max-w-xs space-y-2">
         <Button className="w-full" icon={<ScanLine className="size-4" />} disabled={ready === false} onClick={onPick}>
@@ -277,10 +277,10 @@ function Busy({ result, onRetry, onPaste, onHand }: { result: Extract<ScanResult
   }, [left])
   return (
     <div className="flex flex-col items-center py-6 text-center">
-      <span className="grid size-14 place-items-center rounded-3xl bg-surface-2 text-ink-3">
+      <span className="grid size-14 place-items-center rounded-xl bg-surface-2 text-ink-3">
         <Timer className="size-6" />
       </span>
-      <h3 className="mt-3 font-semibold">{result.message}</h3>
+      <h3 className="mt-3 font-medium">{result.message}</h3>
       <ul className="mt-2 max-w-sm space-y-0.5 text-xs text-ink-3">
         {result.tried.map((t, i) => (
           <li key={i}>
@@ -310,7 +310,7 @@ function RowEditor({ row, people, onChange, onRemove }: { row: Row; people: Uuid
   const orphan = row.kind === 'item' && !row.who.length
   const all = row.who.length === people.length
   return (
-    <div className={cn('rounded-2xl border p-3', orphan ? 'border-bad/40 bg-bad/5' : 'border-line bg-surface-2/50')}>
+    <div className={cn('rounded-lg border p-3', orphan ? 'border-bad/40 bg-bad/5' : 'border-line bg-surface-2/50')}>
       <div className="flex items-center gap-2">
         <input className="min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:text-ink-3 focus-visible:outline-none" placeholder="What is it?" aria-label="Item name" value={row.name} onChange={(e) => onChange({ ...row, name: e.target.value })} />
         <input
@@ -332,7 +332,7 @@ function RowEditor({ row, people, onChange, onRemove }: { row: Row; people: Uuid
       {row.kind === 'fee' ? (
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
           Shared by what each person ordered
-          <button type="button" className="font-semibold text-brand-ink hover:underline" onClick={() => onChange({ ...row, kind: 'item', who: [...people] })}>
+          <button type="button" className="font-medium text-brand-ink hover:underline" onClick={() => onChange({ ...row, kind: 'item', who: [...people] })}>
             Assign it myself
           </button>
         </p>
@@ -347,7 +347,7 @@ function RowEditor({ row, people, onChange, onRemove }: { row: Row; people: Uuid
             )
           })}
           {people.length > 1 && (
-            <button type="button" className="px-2 text-xs font-semibold text-brand-ink" onClick={() => onChange({ ...row, who: all ? [] : [...people] })}>
+            <button type="button" className="px-2 text-xs font-medium text-brand-ink" onClick={() => onChange({ ...row, who: all ? [] : [...people] })}>
               {all ? 'None' : 'All'}
             </button>
           )}
@@ -365,7 +365,7 @@ function Totals({ rows, people, split }: { rows: Row[]; people: Uuid[]; split: R
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {people.map((id) => (
           <span key={id} className="text-ink-2">
-            {firstName(id)} <Money paise={split.totals[id] ?? 0} className="font-semibold text-ink" />
+            {firstName(id)} <Money paise={split.totals[id] ?? 0} className="font-medium text-ink" />
           </span>
         ))}
       </div>

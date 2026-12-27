@@ -3,7 +3,7 @@
 
 import { haptic, toast } from './toast'
 
-const COLOURS = ['--color-brand', '--color-brand-2', '--color-good', '--color-warn', '--color-info']
+const COLOURS = ['--color-brand', '--color-paper', '--color-good', '--color-warn', '--color-info']
 
 export function celebrate(message?: string) {
   if (message) toast(message)
@@ -21,7 +21,7 @@ export function celebrate(message?: string) {
   const w = (canvas.width = Math.floor(window.innerWidth * dpr))
   const h = (canvas.height = Math.floor(window.innerHeight * dpr))
   const css = getComputedStyle(document.documentElement)
-  const colours = COLOURS.map((c) => css.getPropertyValue(c).trim() || '#7c6cff')
+  const colours = COLOURS.map((c) => css.getPropertyValue(c).trim() || '#ff7a4d')
 
   // Two fountains from the lower corners: celebration, not collapse.
   const pieces = Array.from({ length: 90 }, (_, i) => ({

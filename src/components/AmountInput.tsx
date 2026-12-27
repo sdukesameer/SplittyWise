@@ -56,11 +56,11 @@ export function AmountInput({
 
   return (
     <div>
-      <div className="flex items-baseline gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-2.5 transition focus-within:border-brand/60 focus-within:ring-4 focus-within:ring-brand/15">
-        <span className="font-display text-2xl text-ink-3">₹</span>
+      <div className="flex items-baseline gap-2 rounded-lg border border-line bg-surface-2 px-4 py-2.5 transition-colors focus-within:border-brand/60 focus-within:ring-4 focus-within:ring-brand/15">
+        <span className="text-2xl text-ink-3">₹</span>
         <input
           ref={ref}
-          className="num w-full min-w-0 bg-transparent font-display text-3xl! font-semibold outline-none placeholder:text-ink-3 focus-visible:outline-none"
+          className="num w-full min-w-0 bg-transparent text-3xl! font-medium outline-none placeholder:text-ink-3 focus-visible:outline-none"
           type="text"
           inputMode="decimal"
           autoComplete="off"
@@ -98,7 +98,7 @@ export function AmountInput({
               key={s.sign}
               type="button"
               aria-label={s.name}
-              className="h-8 w-10 rounded-xl border border-line bg-surface-2 font-semibold text-ink-2 hover:text-ink active:scale-95"
+              className="h-8 w-10 rounded-md border border-line bg-surface-2 font-medium text-ink-2 hover:text-ink"
               // Keeps the focus, and the keyboard, on the field: no blur, so a
               // sum still being typed is not settled early.
               onPointerDown={(e) => e.preventDefault()}
@@ -110,7 +110,7 @@ export function AmountInput({
           ))}
         </span>
         {sum && (
-          <span className={cn('num ml-auto text-sm font-semibold', total === null ? 'text-warn' : 'text-good')} aria-live="polite">
+          <span className={cn('num ml-auto text-sm font-medium', total === null ? 'text-warn' : 'text-good')} aria-live="polite">
             {total === null ? 'That does not add up yet' : `= ${money(total)}`}
           </span>
         )}
@@ -136,7 +136,7 @@ export function MoneyField({
   const [typing, setTyping] = useState<string | null>(null)
   const shown = typing !== null && parseAmount(typing) === paise ? typing : paise ? rupees(paise) : ''
   return (
-    <span className="flex w-28 items-center gap-1 rounded-xl border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60">
+    <span className="flex w-28 items-center gap-1 rounded-md border border-line bg-surface-2 px-2.5 py-1.5 focus-within:border-brand/60">
       <span className="text-sm text-ink-3">{prefix}</span>
       <input
         className="num w-full min-w-0 bg-transparent text-right outline-none focus-visible:outline-none"

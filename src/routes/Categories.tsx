@@ -23,15 +23,15 @@ export default function Categories() {
       {rows.map((c) => {
         const s = lines.find((x) => x.name === c.name)
         return (
-          <button key={c.name} type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-surface-2" onClick={() => setEditing(c)}>
-            <span aria-hidden className="grid size-10 place-items-center rounded-2xl bg-surface-2 text-lg">
+          <button key={c.name} type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2" onClick={() => setEditing(c)}>
+            <span aria-hidden className="grid size-10 place-items-center rounded-lg bg-surface-2 text-lg">
               {categoryEmoji(c)}
             </span>
             <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
             <span className="text-sm text-ink-3">
               {c.budget ? (
                 <>
-                  <Money paise={s?.spent ?? 0} className={s?.over ? 'font-semibold text-bad' : 'text-ink'} /> of <Money paise={c.budget} />
+                  <Money paise={s?.spent ?? 0} className={s?.over ? 'font-medium text-bad' : 'text-ink'} /> of <Money paise={c.budget} />
                 </>
               ) : (
                 'Set a cap'
@@ -47,7 +47,7 @@ export default function Categories() {
     <div className="mx-auto max-w-2xl space-y-6">
       <BackBar to="/account" label="Account" />
       <section className="card card-pad">
-        <h2 className="mb-3 font-semibold">{lines.length ? monthLabel(month + '-01') : 'No budgets yet'}</h2>
+        <h2 className="mb-3 font-medium">{lines.length ? monthLabel(month + '-01') : 'No budgets yet'}</h2>
         {lines.length ? <BudgetLines lines={lines} /> : <p className="text-sm text-ink-3">Tap a category to cap what you spend on it each month. Only you see your caps.</p>}
       </section>
       <section>

@@ -61,24 +61,24 @@ export default function Account() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <section className="card card-pad flex animate-rise items-center gap-4">
+      <section className="card card-pad flex items-center gap-4">
         <button type="button" aria-label="Change your picture" className="relative shrink-0 rounded-full" onClick={() => setEditing('avatar')}>
           <Avatar id={user!.id} size="lg" />
-          <span className="absolute -right-1 -bottom-1 grid size-7 place-items-center rounded-full border-2 border-surface bg-brand text-white">
+          <span className="absolute -right-1 -bottom-1 grid size-7 place-items-center rounded-full border-2 border-surface bg-brand text-on-brand">
             <Camera className="size-3.5" />
           </span>
         </button>
         <div className="min-w-0">
-          <h2 className="truncate text-xl font-semibold">{profile?.full_name || 'You'}</h2>
+          <h2 className="truncate text-xl font-medium">{profile?.full_name || 'You'}</h2>
           <p className="truncate text-sm text-ink-3">{profile?.email ?? user?.email}</p>
         </div>
       </section>
 
       <nav className="card divide-y divide-line overflow-hidden" aria-label="More">
         {[...LINKS, ...(isAdmin ? [{ to: '/admin', label: 'Admin console', hint: 'People, access and failures', icon: Shield }] : [])].map(({ to, label, hint, icon: Icon }) => (
-          <Link key={to} to={to} className="flex items-center gap-3 px-4 py-3 transition hover:bg-surface-2">
-            <span className="grid size-10 place-items-center rounded-2xl bg-brand/12 text-brand-ink">
-              <Icon className="size-[18px]" />
+          <Link key={to} to={to} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2">
+            <span className="grid size-10 place-items-center rounded-lg bg-surface-2 text-ink-2">
+              <Icon className="size-4.5" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{label}</span>
@@ -389,7 +389,7 @@ function AvatarSheet({ onClose }: { onClose: () => void }) {
             type="button"
             aria-label={e}
             aria-pressed={!old && profile?.avatar_emoji === e}
-            className={cn('grid aspect-square place-items-center rounded-xl text-xl transition hover:bg-surface-3 active:scale-90', !old && profile?.avatar_emoji === e ? 'bg-brand/20 ring-2 ring-brand' : 'bg-surface-2')}
+            className={cn('grid aspect-square place-items-center rounded-md text-xl transition-colors hover:bg-surface-3', !old && profile?.avatar_emoji === e ? 'bg-brand/10 ring-2 ring-brand' : 'bg-surface-2')}
             // A photo would hide the face just picked, so it goes.
             onClick={() => finish(old ? { avatar_emoji: e, avatar_path: null } : { avatar_emoji: e }, 'Picture updated')}
           >

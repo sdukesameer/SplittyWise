@@ -116,7 +116,7 @@ function Settings({ g }: { g: Group }) {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <BackBar to={`/groups/${g.id}`} label={g.name} />
-      <h1 className="text-2xl font-semibold">Group settings</h1>
+      <h1 className="text-2xl font-medium">Group settings</h1>
 
       <section className="card divide-y divide-line overflow-hidden">
         <CoverRow g={g} />
@@ -226,7 +226,7 @@ function CoverRow({ g }: { g: Group }) {
 
   return (
     <div className="flex items-center gap-4 p-4">
-      <span className="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-2xl bg-surface-3 text-ink-3">
+      <span className="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-lg bg-surface-3 text-ink-3">
         {url ? <img src={url} alt="" className="size-full object-cover" /> : <ImagePlus className="size-5" />}
       </span>
       <span className="min-w-0 flex-1 text-sm">

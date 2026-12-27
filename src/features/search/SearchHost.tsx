@@ -57,7 +57,7 @@ function SearchSheet() {
               : `${found.length} ${found.length === 1 ? 'expense' : 'expenses'}${found.length > SHOWN ? `, showing the first ${SHOWN}` : ''}`}
         </p>
         {found.length > 0 && (
-          <div className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line">
+          <div className="mt-2 divide-y divide-line overflow-hidden rounded-lg border border-line">
             {found.slice(0, SHOWN).map((e) => (
               <ExpenseRow key={e.id} e={e} showGroup />
             ))}

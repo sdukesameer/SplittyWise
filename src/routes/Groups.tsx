@@ -55,8 +55,8 @@ export default function Groups() {
           <SectionTitle
             action={
               <span className="flex items-center gap-1">
-                <IconButton label="Filter groups" className={cn(filter !== 'none' && 'text-brand-ink')} onClick={() => setSheet('filter')}>
-                  <SlidersHorizontal className="size-[18px]" />
+                <IconButton label="Filter groups" className={cn(filter !== 'none' && 'text-brand-ink!')} onClick={() => setSheet('filter')}>
+                  <SlidersHorizontal className="size-4.5" />
                 </IconButton>
                 <Button size="sm" variant="soft" icon={<Plus className="size-4" />} onClick={() => setSheet('create')}>
                   New group
@@ -96,7 +96,7 @@ export default function Groups() {
                 }}
               >
                 Settled up · {settled.length}
-                <ChevronDown className={cn('size-4 transition', showSettled && 'rotate-180')} />
+                <ChevronDown className={cn('size-4 transition-transform', showSettled && 'rotate-180')} />
               </button>
               {showSettled && (
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -124,13 +124,13 @@ function GroupCard({ entry }: { entry: GroupListEntry }) {
   const pairs = useMemo(() => myGroupPairs(L, id), [L, id])
   const members = id ? (L.members[id] ?? []) : []
   return (
-    <Link to={`/groups/${id ?? NO_GROUP}`} className="card block animate-rise p-4 transition hover:border-line-strong hover:bg-surface-2">
+    <Link to={`/groups/${id ?? NO_GROUP}`} className="card block p-4 transition-colors hover:border-line-strong hover:bg-surface-2">
       <span className="flex items-center gap-3">
-        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-surface-3 text-2xl">
+        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-lg bg-surface-3 text-2xl">
           {group.emoji}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-semibold">{group.name}</span>
+          <span className="block truncate font-medium">{group.name}</span>
           <span className="block text-xs text-ink-3">
             <Money paise={summary.total} /> in total
           </span>

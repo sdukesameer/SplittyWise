@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, CloudOff, SlidersHorizontal } from 'lucide-react'
+import { BarChart3, Bell, BellRing, CalendarClock, Check, CloudOff, HandCoins, MessageSquare, Pencil, Receipt, Repeat, SlidersHorizontal, Trash2, TriangleAlert, Undo2, UserPlus, UserRound, Users, X, type LucideIcon } from 'lucide-react'
 import { showsNotification, useAppData } from '@/lib/app-data'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -11,28 +11,28 @@ import { timeAgo } from '@/lib/today'
 import type { Notification } from '@/domain/types'
 import { Button, Empty } from '@/components/ui'
 
-const EMOJI: Record<string, string> = {
-  friend_added: '👋',
-  account_created: '🎉',
-  group_added: '🏠',
-  group_created: '🏠',
-  group_deleted: '🗑️',
-  expense_added: '🧾',
-  expense_updated: '✏️',
-  added_to_expense: '➕',
-  expense_deleted: '🗑️',
-  expense_restored: '♻️',
-  settlement: '✅',
-  settlement_undone: '↩️',
-  settlement_confirmed: '🤝',
-  settlement_declined: '🚫',
-  settle_reminder: '📅',
-  month_summary: '📊',
-  recurring_posted: '🔁',
-  recurring_failed: '⚠️',
-  comment: '💬',
-  nudge: '🔔',
-  invite_accepted: '🤝',
+const ICONS: Record<string, LucideIcon> = {
+  friend_added: UserPlus,
+  account_created: UserRound,
+  group_added: Users,
+  group_created: Users,
+  group_deleted: Trash2,
+  expense_added: Receipt,
+  expense_updated: Pencil,
+  added_to_expense: Receipt,
+  expense_deleted: Trash2,
+  expense_restored: Undo2,
+  settlement: HandCoins,
+  settlement_undone: Undo2,
+  settlement_confirmed: Check,
+  settlement_declined: X,
+  settle_reminder: CalendarClock,
+  month_summary: BarChart3,
+  recurring_posted: Repeat,
+  recurring_failed: TriangleAlert,
+  comment: MessageSquare,
+  nudge: BellRing,
+  invite_accepted: UserPlus,
 }
 
 // New this session. Opening the page marks everything read, so what was new
@@ -129,7 +129,7 @@ export default function Activity() {
       <div className="space-y-5">
         {days.map((d) => (
           <section key={d.label}>
-            <h2 className="mb-2 px-1 text-xs font-semibold tracking-wide text-ink-3 uppercase">{d.label}</h2>
+            <h2 className="mb-2 px-1 text-sm text-ink-3">{d.label}</h2>
             <div className="card divide-y divide-line overflow-hidden">
               {d.rows.map((n) => (
                 <Row key={n.id} n={n} to={target(n)} isNew={fresh.has(n.id) || !n.is_read} />
@@ -143,11 +143,12 @@ export default function Activity() {
 }
 
 function Row({ n, to, isNew }: { n: Notification; to: string | null; isNew: boolean }) {
-  const cls = cn('flex items-start gap-3 px-4 py-3', isNew && 'bg-brand/8')
+  const cls = cn('flex items-start gap-3 px-4 py-3', isNew && 'bg-surface-2')
+  const Icon = ICONS[n.type] ?? Bell
   const body = (
     <>
-      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-2xl bg-surface-2 text-lg">
-        {EMOJI[n.type] ?? '🔔'}
+      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-3 text-ink-2">
+        <Icon className="size-4.5" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium break-words">{n.title}</span>
@@ -160,7 +161,7 @@ function Row({ n, to, isNew }: { n: Notification; to: string | null; isNew: bool
     </>
   )
   return to ? (
-    <Link to={to} className={cn(cls, 'transition hover:bg-surface-2')}>
+    <Link to={to} className={cn(cls, 'transition-colors hover:bg-surface-2')}>
       {body}
     </Link>
   ) : (

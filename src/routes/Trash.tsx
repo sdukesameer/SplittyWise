@@ -67,17 +67,17 @@ export default function Trash() {
           const group = e.group_id && L.groups[e.group_id]
           return (
             <div key={e.id} className="flex items-center gap-3 px-4 py-3">
-              <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-2xl bg-surface-2 text-lg">
+              <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-2 text-lg">
                 {e.emoji || '🧾'}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{e.description}</span>
+                <span className="line-clamp-2 break-words font-medium">{e.description}</span>
                 <span className="block truncate text-xs text-ink-3">
                   {formatDate(e.expense_date)}
                   {group && ` · ${group.name}`} · {left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'going today'}
                 </span>
               </span>
-              <Money paise={toPaise(e.amount)} className="text-sm font-semibold" />
+              <Money paise={toPaise(e.amount)} className="text-sm font-medium" />
               <span className="flex">
                 <IconButton label={`Restore ${e.description}`} className="size-9" onClick={() => restore(e.id)}>
                   <RotateCcw className="size-4" />
