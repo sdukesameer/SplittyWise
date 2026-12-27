@@ -1336,7 +1336,8 @@ create or replace function public.create_expense(
   p_expense_date date    default current_date,
   p_notes        text    default null,
   p_payers       jsonb   default null,
-  p_items        jsonb   default null
+  p_items        jsonb   default null,
+  p_id           uuid    default null
 ) returns uuid language plpgsql security definer set search_path = public as $$
 declare
   me          uuid := auth.uid();
@@ -1352,6 +1353,12 @@ declare
   gname       text;
 begin
   if me is null then raise exception 'Not authenticated'; end if;
+
+  -- The app picks p_id, so one sent twice is saved once. This is a repeat of one
+  -- that already arrived: nothing is written or announced again.
+  if exists (select 1 from public.expenses where id = p_id and created_by = me) then
+    return p_id;
+  end if;
 
   -- One payer is just the one-row case of many, so normalise immediately and
   -- keep a single code path from here on.
@@ -1436,14 +1443,22 @@ begin
 
   -- ---- write ---------------------------------------------------------------
   insert into public.expenses (
-    group_id, payer_id, amount, description, emoji, category,
+    id, group_id, payer_id, amount, description, emoji, category,
     split_mode, expense_date, notes, created_by
   ) values (
-    p_group_id, payer, round(p_amount, 2), trim(p_description),
+    coalesce(p_id, gen_random_uuid()), p_group_id, payer, round(p_amount, 2), trim(p_description),
     coalesce(p_emoji, '🧾'), coalesce(p_category, 'general'),
     coalesce(p_split_mode, 'equal'), coalesce(p_expense_date, current_date),
     nullif(trim(coalesce(p_notes, '')), ''), me
-  ) returning id into eid;
+  ) on conflict (id) do nothing returning id into eid;
+
+  -- Both copies came at the same moment, and the other one was first.
+  if eid is null then
+    if exists (select 1 from public.expenses where id = p_id and created_by = me) then
+      return p_id;
+    end if;
+    raise exception 'Could not save that expense. Try again.';
+  end if;
 
   if p_items is not null and jsonb_array_length(p_items) > 0 then
     update public.expenses set items = p_items where id = eid;
@@ -4723,7 +4738,7 @@ grant execute on function public.set_expense_deleted(uuid, boolean)      to auth
 grant execute on function public.purge_trash()                           to authenticated;
 grant execute on function public.next_occurrence(date, text, int)        to authenticated;
 grant execute on function public.create_expense(
-  numeric, text, jsonb, uuid, uuid, text, text, text, date, text, jsonb, jsonb) to authenticated;
+  numeric, text, jsonb, uuid, uuid, text, text, text, date, text, jsonb, jsonb, uuid) to authenticated;
 grant execute on function public.update_expense(
   uuid, numeric, text, jsonb, uuid, uuid, text, text, text, date, text, jsonb, jsonb) to authenticated;
 

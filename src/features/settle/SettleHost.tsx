@@ -5,6 +5,7 @@ import { useAppData } from '@/lib/app-data'
 import { celebrate } from '@/lib/celebrate'
 import { cn } from '@/lib/cn'
 import { ledgerKey } from '@/lib/ledger'
+import { alreadySaved, newId, useSendId } from '@/lib/once'
 import { queue } from '@/lib/outbox'
 import { isOfflineError, supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
@@ -74,13 +75,14 @@ function PaymentSheet({ target }: { target: Payment }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const paise = parseAmount(text)
+  const sendId = useSendId()
 
   const save = async () => {
     if (busy) return
     if (paise <= 0) return setError('Enter an amount greater than zero.')
     setBusy(true)
     setError(null)
-    const row = {
+    const values = {
       group_id: groupId,
       from_user: iPay ? me : friendId,
       to_user: iPay ? friendId : me,
@@ -89,6 +91,7 @@ function PaymentSheet({ target }: { target: Payment }) {
       settled_on: date || today(),
       created_by: me,
     }
+    const row = { ...values, id: sendId(values) }
     const { error } = await supabase.from('settlements').insert(row)
     if (error && isOfflineError(error)) {
       const now = new Date().toISOString()
@@ -98,7 +101,7 @@ function PaymentSheet({ target }: { target: Payment }) {
       toast('Saved on this phone. It will sync when you reconnect')
       return closeSettle()
     }
-    if (error) {
+    if (error && !alreadySaved(error)) {
       setBusy(false)
       return setError(error.message)
     }
@@ -160,6 +163,7 @@ function PaymentSheet({ target }: { target: Payment }) {
 /* ---------------------------- with one friend ---------------------------- */
 
 function FriendSettle({ friendId }: { friendId: Uuid }) {
+  const sendId = useSendId()
   const { me, L, person, firstName, refresh } = useAppData()
   const [busy, setBusy] = useState(false)
   // Fixed when the sheet opens, so a background refresh cannot swap one kind
@@ -207,18 +211,19 @@ function FriendSettle({ friendId }: { friendId: Uuid }) {
   // them all would leave every group's own balance untouched.
   const save = async () => {
     setBusy(true)
-    const { error } = await supabase.from('settlements').insert(
-      parts.map((x) => ({
-        group_id: x.groupId,
-        from_user: x.amount > 0 ? friendId : me,
-        to_user: x.amount > 0 ? me : friendId,
-        amount: rupees(Math.abs(x.amount)),
-        note: 'Settled up',
-        settled_on: today(),
-        created_by: me,
-      })),
-    )
-    if (error) {
+    const rows = parts.map((x) => ({
+      group_id: x.groupId,
+      from_user: x.amount > 0 ? friendId : me,
+      to_user: x.amount > 0 ? me : friendId,
+      amount: rupees(Math.abs(x.amount)),
+      note: 'Settled up',
+      settled_on: today(),
+      created_by: me,
+    }))
+    // They are saved all together or not at all, so one known id marks the set.
+    const [first, ...rest] = rows
+    const { error } = await supabase.from('settlements').insert([{ ...first, id: sendId(rows) }, ...rest.map((r) => ({ ...r, id: newId() }))])
+    if (error && !alreadySaved(error)) {
       setBusy(false)
       return toast(error.message, 'error')
     }

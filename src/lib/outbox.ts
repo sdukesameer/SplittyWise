@@ -89,6 +89,9 @@ export async function queued(me: string): Promise<OutboxEntry[]> {
   }
 }
 
+/** The id the row has on the server, once it arrives. */
+export const serverId = (entry: Pick<OutboxEntry, 'args'>) => (entry.args.p_id ?? entry.args.id) as string | undefined
+
 export async function dequeue(id: string) {
   await run('readwrite', STORE, (s) => {
     s.delete(id)

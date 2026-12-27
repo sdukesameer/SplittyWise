@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { CalendarDays, Mic, Repeat, ScanLine, StickyNote, Tag, UserRound, UserPlus, Users } from 'lucide-react'
 import { useAppData } from '@/lib/app-data'
 import { useAuth } from '@/lib/auth'
+import { useSendId } from '@/lib/once'
 import { queue } from '@/lib/outbox'
 import { errorMessage, isOfflineError, supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
@@ -79,6 +80,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
   /** The expense already asked about: pressing save again adds it anyway. */
   const [accepted, setAccepted] = useState('')
   const amountRef = useRef<HTMLInputElement>(null)
+  const sendId = useSendId()
 
   const templates = useMemo(() => (initial.id ? [] : frequentExpenses(L, 5)), [L, initial.id])
   const past = useMemo(() => pastDescriptions(L, 200), [L])
@@ -103,7 +105,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
     if (busy) return
     const sent = toArgs(f, L)
     if ('problem' in sent) return setError(sent.problem)
-    const { args } = sent
+    const args: Args = f.id ? sent.args : { ...sent.args, p_id: sendId(sent.args) }
 
     // The same amount on the same day between the same people is usually one
     // bill entered twice, often by two people. Asked once.

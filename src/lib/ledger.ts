@@ -16,7 +16,8 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase, isOfflineError, errorMessage } from './supabase'
-import { queued, dequeue, readCachedLedger, writeCachedLedger } from './outbox'
+import { alreadySaved, refused } from './once'
+import { queued, dequeue, readCachedLedger, serverId, writeCachedLedger } from './outbox'
 import { toast } from './toast'
 import { applySync, type SyncResponse } from '@/domain/sync'
 import type { Expense, Ledger, Profile, Settlement, Uuid } from '@/domain/types'
@@ -117,8 +118,10 @@ async function withPending(L: Ledger): Promise<Ledger> {
   const settlements = [...L.settlements]
   for (const r of rows) {
     if (!r.optimistic) continue
-    if (r.kind === 'create_expense' && !expenses.some((e) => e.id === r.id)) expenses.unshift(r.optimistic as Expense)
-    if (r.kind === 'settlement' && !settlements.some((s) => s.id === r.id)) settlements.unshift(r.optimistic as Settlement)
+    // It may have arrived even though the answer did not: never count it twice.
+    const here = (x: { id: string }) => x.id === r.id || x.id === serverId(r)
+    if (r.kind === 'create_expense' && !expenses.some(here)) expenses.unshift(r.optimistic as Expense)
+    if (r.kind === 'settlement' && !settlements.some(here)) settlements.unshift(r.optimistic as Settlement)
   }
   return { ...L, expenses, settlements }
 }
@@ -185,13 +188,13 @@ export async function flushOutbox(qc: QueryClient, me: Uuid, quiet = false) {
       } catch (thrown) {
         error = thrown
       }
-      if (!error) {
+      if (!error || alreadySaved(error)) {
         await dequeue(entry.id)
         sent++
         continue
       }
-      // Still offline: stop and keep the queue in order.
-      if (isOfflineError(error)) break
+      // Still offline, or the server is struggling: stop and keep the queue in order.
+      if (isOfflineError(error) || !refused(error)) break
       // Refused — a deleted group, someone removed, an amount that no longer
       // adds up. Retrying forever would block everything behind it.
       await dequeue(entry.id)

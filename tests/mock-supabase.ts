@@ -111,7 +111,14 @@ const setSignedIn = (on: boolean) => {
 
 const ok = (data: any) => ({ data, error: null })
 const fail = (message: string) => ({ data: null, error: { message } })
-const later = (work: () => any) => new Promise<any>((r) => setTimeout(() => r(navigator.onLine ? work() : fail('TypeError: Failed to fetch')), 15))
+const later = (work: () => any, writes = false) => new Promise<any>((r) => setTimeout(() => {
+  if (!navigator.onLine) return r(fail('TypeError: Failed to fetch'))
+  const answer = work()
+  // The row is saved, and the connection drops before the answer arrives.
+  const lost = writes && (globalThis as any).__loseAnswers > 0
+  if (lost) (globalThis as any).__loseAnswers--
+  r(lost ? fail('TypeError: Failed to fetch') : answer)
+}, 15))
 const cmp = (a: any, b: any) => (a < b ? -1 : a > b ? 1 : 0)
 
 function query(table: string) {
@@ -134,6 +141,9 @@ function query(table: string) {
     if (!rows) return fail(`relation "public.${table}" does not exist`)
     if (mode === 'insert' || mode === 'upsert') {
       const now = new Date().toISOString()
+      if ([payload].flat().some((r: Row) => r.id && rows.some((x) => x.id === r.id))) {
+        return { data: null, error: { code: '23505', message: `duplicate key value violates unique constraint "${table}_pkey"` } }
+      }
       const made = [payload].flat().map((r: Row) => ({ id: id(next++), created_at: now, ...(table === 'settlements' && { confirmed_at: r.created_by === r.to_user ? now : null }), deleted_at: null, last_error: null, active: true, runs: 0, ...r }))
       rows.unshift(...made)
       return finish(made)
@@ -195,7 +205,7 @@ function query(table: string) {
       single = 'maybe'
       return api
     },
-    then: (res: any, rej: any) => later(run).then(res, rej),
+    then: (res: any, rej: any) => later(run, table === 'settlements' && mode === 'insert').then(res, rej),
   }
   return api
 }
@@ -239,6 +249,7 @@ const FUNCTIONS: Record<string, (a: Row) => any> = {
     return { ok: true, answered: rows.length }
   },
   create_expense: (a) => {
+    if (a.p_id && state.expenses.some((e) => e.id === a.p_id)) return a.p_id
     if (sum(a.p_splits) !== Math.round(Number(a.p_amount) * 100)) throw new Error('Splits must add up to the total')
     const row = {
       id: a.p_id ?? id(next++), group_id: a.p_group_id ?? null, payer_id: a.p_payer_id, amount: a.p_amount, description: a.p_description, emoji: a.p_emoji, category: a.p_category, split_mode: a.p_split_mode, notes: a.p_notes,
@@ -298,7 +309,7 @@ const rpc = (name: string, args: Row = {}) =>
     } catch (err) {
       return fail((err as Error).message)
     }
-  })
+  }, name === 'create_expense')
 
 /** Any stored picture: one blue pixel. */
 const PICTURE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#3b82c4"/></svg>')
