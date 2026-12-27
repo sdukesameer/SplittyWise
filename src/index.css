@@ -95,6 +95,8 @@
     font-feature-settings: 'cv11', 'ss01', 'tnum';
     overscroll-behavior-y: none;
     min-height: 100dvh;
+    /* A link in a note, or a name that is one long word, must not widen the page. */
+    overflow-wrap: break-word;
   }
   h1, h2, h3, h4 {
     @apply font-medium;
@@ -128,6 +130,16 @@
   }
   button {
     cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* No wait for a second tap, and an answer as the finger lands: the grey
+     tap flash is off above, so without this a press shows nothing. */
+  button, a {
+    touch-action: manipulation;
+  }
+  button:not(:disabled):active, a:active {
+    opacity: 0.7;
   }
   button:disabled {
     cursor: not-allowed;

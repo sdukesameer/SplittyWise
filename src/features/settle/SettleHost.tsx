@@ -129,7 +129,8 @@ function PaymentSheet({ target }: { target: Payment }) {
     >
       <div className="space-y-4 pt-1">
         <Segmented
-          className="flex w-full"
+          // A long first name wraps, or the second choice is pushed off a phone.
+          className="flex w-full [&>button]:min-w-0 [&>button]:whitespace-normal"
           value={iPay ? 'out' : 'in'}
           onChange={(v) => setIPay(v === 'out')}
           options={[

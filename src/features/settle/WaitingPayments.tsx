@@ -52,7 +52,7 @@ function Waiting({ b, showGroups }: { b: PaymentBatch; showGroups: boolean }) {
             {incoming ? 'It counts once you confirm it' : queued ? 'Not synced yet' : `Counts once ${firstName(b.to)} confirms`}
           </span>
         </span>
-        <Money paise={b.total} className="font-medium" />
+        <Money paise={b.total} className="shrink-0 font-medium" />
       </div>
       {showGroups && <GroupParts className="mt-2 pl-13" parts={b.rows.map((s) => ({ groupId: s.group_id, paise: toPaise(s.amount) }))} />}
       {incoming && (

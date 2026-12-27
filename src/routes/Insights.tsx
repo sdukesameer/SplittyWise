@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BarChart3, Download, X } from 'lucide-react'
 import { useAppData } from '@/lib/app-data'
@@ -67,7 +66,7 @@ function Headline() {
   const now = new Date()
   const day = now.getDate()
   const inMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
-  const months = useMemo(() => spendByMonth(L, { months: 13 }), [L])
+  const months = spendByMonth(L, { months: 13 })
   const current = months[months.length - 1].paise
   const last = months[months.length - 2]
   const started = months.filter((m) => m.paise > 0)

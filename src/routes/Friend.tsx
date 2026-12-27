@@ -90,9 +90,9 @@ function FriendPage({ id }: { id: string }) {
 
       <section className="card card-pad text-center">
         <Avatar id={id} size="lg" className="mx-auto" />
-        <button type="button" className="group mt-3 inline-flex items-center gap-2" onClick={() => setRenaming(true)} aria-label={`Change what you call ${p.full_name}`}>
-          <h1 className="text-2xl font-medium">{p.full_name}</h1>
-          <Pencil className="size-4 text-ink-3 group-hover:text-ink" />
+        <button type="button" className="group mt-3 inline-flex max-w-full items-center gap-2" onClick={() => setRenaming(true)} aria-label={`Change what you call ${p.full_name}`}>
+          <h1 className="min-w-0 text-2xl font-medium">{p.full_name}</h1>
+          <Pencil className="size-4 shrink-0 text-ink-3 group-hover:text-ink" />
         </button>
         {p.real_name && <p className="text-xs text-ink-3">Signed up as {p.real_name}</p>}
         <p className={`mt-2 text-lg font-medium ${net > 0 ? 'text-good' : net < 0 ? 'text-bad' : 'text-ink-3'}`}>

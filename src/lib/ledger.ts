@@ -79,7 +79,8 @@ async function fetchLedger(me: Uuid): Promise<Ledger> {
     .select('id, full_name, email, avatar_emoji, upi_id, avatar_path')
     .in('id', [...involved])
   // A profile we may not read shows as "Someone" rather than breaking the screen.
-  const people: Record<Uuid, Profile> = {}
+  // If the names did not load at all, keep the ones already on this phone.
+  const people: Record<Uuid, Profile> = profRes.error ? { ...synced?.people } : {}
   for (const p of (profRes.data ?? []) as Profile[]) people[p.id] = p
 
   const groups: Ledger['groups'] = {}
@@ -110,7 +111,7 @@ async function fetchLedger(me: Uuid): Promise<Ledger> {
 
 /** Put anything waiting in the outbox into a freshly loaded ledger. */
 async function withPending(L: Ledger): Promise<Ledger> {
-  const rows = await queued()
+  const rows = await queued(L.me)
   if (!rows.length) return L
   const expenses = [...L.expenses]
   const settlements = [...L.settlements]
@@ -168,7 +169,7 @@ let flushing = false
 
 export async function flushOutbox(qc: QueryClient, me: Uuid, quiet = false) {
   if (flushing || !navigator.onLine) return
-  const rows = await queued()
+  const rows = await queued(me)
   if (!rows.length) return
   flushing = true
   let sent = 0

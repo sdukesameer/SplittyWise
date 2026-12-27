@@ -79,7 +79,7 @@ export default function Groups() {
               />
             </div>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {active.map((e) => (
               <GroupCard key={e.id ?? NO_GROUP} entry={e} />
             ))}
@@ -99,7 +99,7 @@ export default function Groups() {
                 <ChevronDown className={cn('size-4 transition-transform', showSettled && 'rotate-180')} />
               </button>
               {showSettled && (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {settled.map((e) => (
                     <GroupCard key={e.id ?? NO_GROUP} entry={e} />
                   ))}

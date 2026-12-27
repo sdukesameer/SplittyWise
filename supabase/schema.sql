@@ -467,6 +467,20 @@ returns text language sql immutable set search_path = '' as $$
     else 'th' end;
 $$;
 
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+
+create table if not exists public.app_settings (
+  key         text primary key,
+  value       jsonb not null,
+  updated_at  timestamptz not null default now(),
+  updated_by  uuid references public.profiles(id) on delete set null
+);
+
+create or replace function sw.is_admin(uid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select p.is_admin from public.profiles p where p.id = uid), false);
+$$;
+
 create or replace function sw.is_group_member(gid uuid, uid uuid)
 returns boolean language sql security definer stable set search_path = public as $$
   select exists (
@@ -505,6 +519,9 @@ returns boolean language sql security definer stable set search_path = public as
   select exists (
     select 1 from public.expense_splits s
     where s.expense_id = eid and s.user_id = uid
+  ) or exists (
+    select 1 from public.expense_payers p
+    where p.expense_id = eid and p.user_id = uid
   );
 $$;
 
@@ -692,11 +709,10 @@ create policy expenses_delete on public.expenses
   for delete to authenticated
   using (
     deleted_at is not null
-    and (
-         created_by = (select auth.uid())
-      or payer_id   = (select auth.uid())
-      or (group_id is not null and sw.is_group_member(group_id, (select auth.uid())))
-    )
+    and case
+      when group_id is null then (select auth.uid()) in (created_by, payer_id)
+      else sw.is_group_member(group_id, (select auth.uid()))
+    end
   );
 
 -- ---- expense_splits --------------------------------------------------------
@@ -1535,6 +1551,9 @@ begin
   end if;
 
   select * into before_row from public.expenses where id = p_expense_id;
+  if before_row.group_id is not null and not sw.is_group_member(before_row.group_id, me) then
+    raise exception 'You are no longer in this group';
+  end if;
   payer := coalesce(p_payer_id, before_row.payer_id);
 
   payers := coalesce(p_payers, jsonb_build_array(
@@ -2260,6 +2279,9 @@ begin
   end if;
 
   select full_name into my_name from public.profiles where id = me;
+  if p_group_id is not null and not sw.is_group_member(p_group_id, me) then
+    p_group_id := null;
+  end if;
   if p_group_id is not null then
     select name into gname from public.groups where id = p_group_id;
   end if;
@@ -2293,6 +2315,9 @@ begin
 
   select * into row_before from public.expenses where id = p_expense_id;
   if row_before.id is null then return; end if;
+  if row_before.group_id is not null and not sw.is_group_member(row_before.group_id, me) then
+    raise exception 'You are no longer in this group';
+  end if;
 
   update public.expenses
   set deleted_at = case when p_deleted then now() else null end,
@@ -3647,16 +3672,9 @@ create trigger on_profile_deleting
 --  first line, and refusing is an exception, never an empty result.
 -- ============================================================================
 
-alter table public.profiles add column if not exists is_admin boolean not null default false;
 
 -- Global switches. One row per setting, so a new one does not need a
 -- migration. Read only through the functions below.
-create table if not exists public.app_settings (
-  key         text primary key,
-  value       jsonb not null,
-  updated_at  timestamptz not null default now(),
-  updated_by  uuid references public.profiles(id) on delete set null
-);
 
 insert into public.app_settings (key, value) values
   ('signups_enabled', '{"enabled": true}'::jsonb),
@@ -3742,10 +3760,6 @@ alter table public.error_reports  enable row level security;
 --  Is the caller an admin? In `sw`, because policies call it and the REST
 --  API must not expose it.
 -- ---------------------------------------------------------------------------
-create or replace function sw.is_admin(uid uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce((select p.is_admin from public.profiles p where p.id = uid), false);
-$$;
 
 -- These four tables are admin-only, and reachable only through the security
 -- definer functions below. The policies exist so that a direct REST call with
@@ -4569,6 +4583,93 @@ begin
     'since',    p_since);
 end $$;
 
+create or replace function public.close_invites_on_leave()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.invites i
+  where i.group_id = old.group_id
+    and (i.created_by = old.user_id
+         or (auth.uid() is not null and auth.uid() <> old.user_id));
+  return null;
+end $$;
+drop trigger if exists on_member_left_close_invites on public.group_members;
+create trigger on_member_left_close_invites
+  after delete on public.group_members
+  for each row execute function public.close_invites_on_leave();
+
+create or replace function public.check_recurring_people()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then return new; end if;
+  if tg_op = 'UPDATE' then
+    if new.payer_id = old.payer_id
+       and (new.group_id is null or new.group_id is not distinct from old.group_id) then
+      return new;
+    end if;
+  end if;
+  if new.group_id is not null then
+    if not sw.is_group_member(new.group_id, me) then
+      raise exception 'You are not a member of this group';
+    end if;
+    if not sw.is_group_member(new.group_id, new.payer_id) then
+      raise exception 'Whoever pays must be in the group';
+    end if;
+  elsif new.payer_id <> me and not sw.are_friends(me, new.payer_id) then
+    raise exception 'Whoever pays must be you or a friend';
+  end if;
+  return new;
+end $$;
+drop trigger if exists on_recurring_check_people on public.recurring_expenses;
+create trigger on_recurring_check_people
+  before insert or update on public.recurring_expenses
+  for each row execute function public.check_recurring_people();
+
+do $$
+declare t text;
+begin
+  foreach t in array array['expenses','expense_splits','expense_payers','settlements','recurring_expenses'] loop
+    execute format('alter table public.%I drop constraint if exists %I', t, t || '_amount_is_a_number');
+    execute format('alter table public.%I add constraint %I check (amount <> ''NaN'')', t, t || '_amount_is_a_number');
+  end loop;
+end $$;
+
+create index if not exists idx_expenses_created_by     on public.expenses(created_by);
+create index if not exists idx_groups_created_by       on public.groups(created_by);
+create index if not exists idx_notifications_expense   on public.notifications(expense_id);
+create index if not exists idx_notifications_group     on public.notifications(group_id);
+create index if not exists idx_notifications_actor     on public.notifications(actor_id, created_at desc);
+create index if not exists idx_recurring_group         on public.recurring_expenses(group_id);
+create index if not exists idx_recurring_payer         on public.recurring_expenses(payer_id);
+create index if not exists idx_settlements_created_by  on public.settlements(created_by);
+
+-- When a group's owner leaves, the longest-standing member takes over.
+create or replace function public.hand_over_group_on_leave()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare heir uuid;
+begin
+  if coalesce(current_setting('splittywise.deleting_user', true), '') <> '' then return null; end if;
+  select m.user_id into heir from public.group_members m
+   where m.group_id = old.group_id order by m.joined_at, m.user_id limit 1;
+  if heir is null then return null; end if;
+  update public.groups set created_by = heir where id = old.group_id and created_by = old.user_id;
+  if found then
+    update public.group_members set role = 'owner' where group_id = old.group_id and user_id = heir;
+  end if;
+  return null;
+end $$;
+revoke execute on function public.hand_over_group_on_leave() from public, anon, authenticated;
+drop trigger if exists on_member_left_hand_over on public.group_members;
+create trigger on_member_left_hand_over
+  after delete on public.group_members
+  for each row execute function public.hand_over_group_on_leave();
+
+-- Ends every session of one account, for the admin panel. Service key only.
+create or replace function public.admin_end_sessions(p_user uuid)
+returns void language sql security definer set search_path = '' as $$
+  delete from auth.sessions where user_id = p_user;
+$$;
+
 -- ============================================================================
 --  13. GRANTS
 --
@@ -4629,8 +4730,6 @@ grant execute on function public.update_expense(
 -- Admin functions. Every one refuses a non-admin caller on its first line,
 -- so granting them to `authenticated` is safe: what stops a normal user is
 -- the check inside, not the grant.
-grant execute on function sw.group_member_net(uuid, uuid)                   to authenticated;
-grant execute on function sw.settle_summary(uuid, uuid)                    to authenticated;
 grant execute on function sw.money(numeric)                                to authenticated;
 grant execute on function sw.shift_month_words(text, int)                  to authenticated;
 grant execute on function public.rename_category(text, text)               to authenticated;
@@ -4659,6 +4758,7 @@ grant execute on function public.admin_log(text, text, uuid, jsonb)        to au
 -- Server-only: the digest job calls this with the service key. Not granted
 -- to authenticated — it reads anybody's ledger by id.
 grant execute on function public.digest_snapshot(uuid, timestamptz)        to service_role;
+grant execute on function public.admin_end_sessions(uuid)                  to service_role;
 
 -- Helpers are called from policies, so authenticated needs execute on them.
 grant execute on function sw.is_admin(uuid)               to authenticated;

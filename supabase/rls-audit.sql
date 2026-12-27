@@ -346,6 +346,8 @@ admin_checked as (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname like 'admin\_%'
+    -- One only the service key can call has no caller to check.
+    and has_function_privilege('authenticated', p.oid, 'execute')
     and pg_get_functiondef(p.oid) not like '%is_admin%'
 ),
 

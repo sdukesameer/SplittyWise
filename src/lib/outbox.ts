@@ -72,10 +72,18 @@ export async function queue(kind: OutboxKind, args: Record<string, unknown>, opt
   return entry
 }
 
-export async function queued(): Promise<OutboxEntry[]> {
+/** Whether `me` queued this. An entry from before rows named their author counts as yours. */
+export function queuedBy(entry: Pick<OutboxEntry, 'args' | 'optimistic'>, me: string): boolean {
+  const author = entry.optimistic?.created_by ?? entry.args.created_by
+  return !author || author === me
+}
+
+/** What `me` has waiting. Somebody else who used this phone may have entries
+ *  here too: those stay until they sign in again, neither shown nor sent. */
+export async function queued(me: string): Promise<OutboxEntry[]> {
   try {
     const rows = ((await run('readonly', STORE, (s) => s.getAll())) ?? []) as OutboxEntry[]
-    return rows.sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))
+    return rows.filter((r) => queuedBy(r, me)).sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))
   } catch {
     return []
   }
