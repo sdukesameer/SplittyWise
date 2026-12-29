@@ -205,6 +205,30 @@ step('offline', async () => {
   await ctx.close()
 })
 
+/* A sheet comes down with the finger -------------------------------------------- */
+step('pull a sheet down', async () => {
+  const { page, ctx } = await newPage({ mobile: true })
+  await signIn(page)
+  const top = () => page.evaluate(() => Math.round(document.querySelector('[role=dialog]')?.getBoundingClientRect().top ?? -1))
+  await clickLabel(page, 'Add expense')
+  await page.waitForSelector('[data-sheet-top]', { timeout: 4000 })
+  await sleep(500)
+  const rest = await top()
+  await swipe(page, [150, rest + 8], [150, rest + 90], { ms: 200, rest: 120 })
+  check('a short pull that stops springs back', (await top()) === rest, `${rest} then ${await top()}`)
+  const finger = await page.touchscreen.touchStart(150, rest + 8)
+  await finger.move(150, rest + 68)
+  check('the sheet follows the finger exactly', (await top()) === rest + 60, `${rest} then ${await top()}`)
+  await sleep(100)
+  await finger.end()
+  await sleep(400)
+  await swipe(page, [150, rest + 8], [150, rest + 100], { ms: 50 })
+  await noSheet(page)
+  check('a quick flick down closes it', true)
+  clean(page, 'pulling a sheet')
+  await ctx.close()
+})
+
 /* 3b. Saved, but the answer never came back: still one of each ------------------ */
 step('lost answers', async () => {
   const { page, ctx } = await newPage({ mobile: true })
@@ -377,6 +401,22 @@ const tap = async (page, re) => {
   await page.waitForFunction((src) => [...(([...document.querySelectorAll('[role=dialog]')].at(-1))?.querySelectorAll('button') ?? [])].some((b) => !b.disabled && new RegExp(src, 'i').test(b.innerText)), { timeout: 5000 }, re.source)
   await page.evaluate((src) => [...[...document.querySelectorAll('[role=dialog]')].at(-1).querySelectorAll('button')].find((b) => !b.disabled && new RegExp(src, 'i').test(b.innerText)).click(), re.source)
   await sleep(350)
+}
+/**
+ * One finger from a to b in `ms`, holding still for `rest` ms before it lifts.
+ * The times are written on the events, so a slow computer cannot turn a flick
+ * into a rest.
+ */
+const swipe = async (page, [x, y], [toX, toY], { ms = 60, rest = 0 } = {}) => {
+  const cdp = await page.createCDPSession()
+  const began = Date.now()
+  const send = (type, at, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints, timestamp: (began + at) / 1000 })
+  const steps = 6
+  await send('touchStart', 0, { x, y })
+  for (let i = 1; i <= steps; i++) await send('touchMove', (ms / steps) * i, { x: x + ((toX - x) * i) / steps, y: y + ((toY - y) * i) / steps })
+  await send('touchEnd', ms + rest + 1)
+  await cdp.detach()
+  await sleep(450)
 }
 const noSheet = (page) => page.waitForFunction(() => !document.querySelector('[role=dialog]'), { timeout: 5000 })
 const row = (page, table, field, value) => page.evaluate((t, f, v) => globalThis.__mock[t].find((r) => r[f] === v), table, field, value)

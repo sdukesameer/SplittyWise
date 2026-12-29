@@ -1,6 +1,6 @@
 # SplittyWise: handoff
 
-For any AI assistant or developer picking this up on another computer. Last updated 2026-12-28. **Everything planned is built and live. Nothing is half done.** Read this file first. [README.md](README.md) is the full reference: setup, every feature, troubleshooting.
+For any AI assistant or developer picking this up on another computer. Last updated 2026-12-30. **Everything planned is built and live. Nothing is half done.** Read this file first. [README.md](README.md) is the full reference: setup, every feature, troubleshooting.
 
 This repository is public. Keep names, balances, tokens and descriptions of security gaps out of this file, commits, issues and pull requests.
 
@@ -9,16 +9,16 @@ This repository is public. Keep names, balances, tokens and descriptions of secu
 | | |
 |---|---|
 | **Live app** | https://splittywise.netlify.app. Every push to `main` deploys it |
-| **Code** | `sdukesameer/SplittyWise`, branch `main`. App code as of commit `a111506` |
+| **Code** | `sdukesameer/SplittyWise`, branch `main`. The last app change is "Close a sheet by pulling it down" |
 | **Database** | Supabase project `zemclxxslmimtrskjcey`. `supabase/schema.sql` on `main` is what is live |
 | **New accounts** | Closed when last checked. The admin opens them under Admin → Access |
 
-Last checks, 2026-12-28:
+Last checks: the app on 2026-12-30, the database and live site on 2026-12-28:
 
 | What | Result |
 |---|---|
-| Unit tests, server suites | 231 passed, 6 suites passed |
-| Browser suite (`npm run test:e2e`) | 185 passed |
+| Unit tests, server suites | 235 passed, 6 suites passed |
+| Browser suite (`npm run test:e2e`) | 189 passed |
 | Database audit (`./scripts/db audit`) | 23 of 23 PASS |
 | Attack tests (`./scripts/db attack`) | 72 passed, 0 failed |
 | API tests on the live site (`./scripts/db e2e`) | 130 passed |
@@ -76,6 +76,7 @@ The browser suite needs Chrome. Set `CHROME_PATH` if it is not found. `scripts/d
 | One push per item, plus a Sunday summary. Email is off, daily, weekly, monthly or as it happens | The owner's choice |
 | AI receipt readers first, OCR.space last | Plain text recognition misreads ₹, so its result asks to be checked |
 | Test accounts get in by a short-lived pass | The live API tests must run while new accounts are closed |
+| On phones a sheet closes when its top is pulled down (`useSheetDrag` in `src/components/ui.tsx`, the rules in `src/lib/drag.ts`) | The bar at the top looked draggable and did nothing. Only the top drags, so scrolling the content never closes a form. No drag library: this is the only drag in the app |
 
 **Look.** Grey surfaces, one orange accent, and a torn paper bill for the Home balance and each expense total. The owner chose this so the app does not look like their others. Don't bring back purple, gradients, glow, the accent picker or the true-black theme. "You owe" is rose, so it never matches the orange button. The tokens are in `src/index.css`. Amounts are never cut off, names wrap, and every screen must work at 320 px.
 
@@ -129,6 +130,7 @@ The browser suite uses a fake database with no access rules. It cannot tell you 
 **The owner**
 
 - Close and reopen the app on every phone, friends' too. A copy opened before 2026-12-28 cannot load its settings.
+- On a real phone, pull a sheet down by its top, both slowly and with a flick.
 - On a real phone, signed in: check Home and Account → Notifications, tap **Send a test**, and scan one real receipt.
 
 **Ideas, not started. Ask first**

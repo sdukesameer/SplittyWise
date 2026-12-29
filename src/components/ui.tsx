@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, X, XCircle } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { closes, shiftOf, speedometer } from '@/lib/drag'
 import { dismissToast, useToasts } from '@/lib/toast'
 import { settleConfirm, useConfirmRequest } from '@/lib/confirm'
 import { money } from '@/domain/money'
@@ -281,12 +282,82 @@ export function PickerRow({ label, value, empty, onClick, icon }: { label: strin
 
 /* -------------------------------- sheet ---------------------------------- */
 
+/**
+ * Pulling a phone's sheet down by its top closes it. The sheet and the shade
+ * behind it follow the finger directly, without a render for every move.
+ */
+function useSheetDrag(open: boolean, onClose: () => void) {
+  const panel = useRef<HTMLDivElement>(null)
+  const shade = useRef<HTMLDivElement>(null)
+  const held = useRef<{ id: number; from: number; y: number; meter: ReturnType<typeof speedometer> } | null>(null)
+  const closing = useRef(0)
+  // Closed some other way meanwhile: it must not be closed a second time, which
+  // could answer the next question that opens in it.
+  useEffect(() => () => clearTimeout(closing.current), [open])
+
+  const place = (y: number, ms: number) => {
+    if (!panel.current || !shade.current) return
+    const ease = 'cubic-bezier(0.32, 0.72, 0, 1)'
+    panel.current.style.transition = ms ? `transform ${ms}ms ${ease}` : 'none'
+    panel.current.style.pointerEvents = shade.current.style.pointerEvents = ''
+    panel.current.style.transform = y ? `translateY(${y}px)` : ''
+    shade.current.style.transition = ms ? `opacity ${ms}ms ${ease}` : 'none'
+    shade.current.style.opacity = String(1 - y / panel.current.offsetHeight)
+  }
+  const letGo = (e: ReactPointerEvent, cancelled: boolean) => {
+    const d = held.current
+    if (!d || !panel.current || e.pointerId !== d.id) return
+    held.current = null
+    const height = panel.current.offsetHeight
+    const speed = d.meter.speed(e.timeStamp)
+    if (cancelled || !closes(d.y, height, speed)) return place(0, 250)
+    // A faster flick finishes sooner.
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.round(Math.min(280, Math.max(140, (height - d.y) / Math.max(speed, 0.1))))
+    place(height, ms)
+    // On its way out: nothing in it can be pressed any more.
+    if (shade.current) panel.current.style.pointerEvents = shade.current.style.pointerEvents = 'none'
+    closing.current = window.setTimeout(() => {
+      onClose()
+      // Closing may lead to another step in this same sheet: bring it back.
+      requestAnimationFrame(() => place(0, 250))
+    }, ms)
+  }
+  const drag = {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      const el = panel.current
+      // The first finger always starts afresh: an earlier one may have lifted
+      // after its sheet was gone.
+      if (!e.isPrimary || !el || !shade.current || e.button || !matchMedia('(max-width: 639.98px)').matches) return
+      if ((e.target as Element).closest('button, a, input')) return
+      // Caught where it is now, even while still sliding in. The entrance
+      // has to go first, because an animation wins over a style.
+      const y = Math.max(0, shiftOf(el, 'y'))
+      el.style.animation = shade.current.style.animation = 'none'
+      e.currentTarget.setPointerCapture(e.pointerId)
+      held.current = { id: e.pointerId, from: e.clientY - y, y, meter: speedometer(e.clientY, e.timeStamp) }
+      place(y, 0)
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      const d = held.current
+      if (!d || e.pointerId !== d.id) return
+      d.meter.move(e.clientY, e.timeStamp)
+      // It stops at the top: pulled higher, it would leave a gap below.
+      d.y = Math.max(0, e.clientY - d.from)
+      place(d.y, 0)
+    },
+    onPointerUp: (e: ReactPointerEvent) => letGo(e, false),
+    onPointerCancel: (e: ReactPointerEvent) => letGo(e, true),
+  }
+  return { panel, shade, drag }
+}
+
 const openSheets: number[] = []
 let sheetSeq = 0
 
 /**
  * A dialog: a bottom sheet on phones, a centred panel on larger screens.
- * Escape and the backdrop close it; the page behind stops scrolling.
+ * Escape, the backdrop and pulling its top down close it; the page behind
+ * stops scrolling.
  */
 export function Sheet({
   open,
@@ -309,11 +380,11 @@ export function Sheet({
 }) {
   const id = useRef(++sheetSeq)
   const titleId = useId()
-  const panel = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   useEffect(() => {
     closeRef.current = onClose
   })
+  const { panel, shade, drag } = useSheetDrag(open, onClose)
 
   useEffect(() => {
     if (!open) return
@@ -340,13 +411,13 @@ export function Sheet({
       if (!openSheets.length) document.documentElement.style.overflow = ''
       previous?.focus?.({ preventScroll: true })
     }
-  }, [open, dismissable])
+  }, [open, dismissable, panel])
 
   if (!open) return null
   const widths = { sm: 'sm:max-w-md', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl', xl: 'sm:max-w-4xl' }
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="presentation">
-      <div className="absolute inset-0 animate-fade-in bg-black/60" onClick={() => dismissable && onClose()} />
+      <div ref={shade} className="absolute inset-0 animate-fade-in bg-black/60" onClick={() => dismissable && onClose()} />
       <div
         ref={panel}
         role="dialog"
@@ -359,24 +430,26 @@ export function Sheet({
           widths[size],
         )}
       >
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden />
-        {(title || dismissable) && (
-          <div className="flex items-start gap-3 px-5 pt-3 pb-2 sm:pt-5">
-            <div className="min-w-0 flex-1">
-              {title && (
-                <h2 id={titleId} className="text-xl font-medium">
-                  {title}
-                </h2>
+        <div data-sheet-top className={cn('shrink-0', dismissable && 'max-sm:touch-none')} {...(dismissable && drag)}>
+          {dismissable && <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden />}
+          {(title || dismissable) && (
+            <div className="flex items-start gap-3 px-5 pt-3 pb-2 sm:pt-5">
+              <div className="min-w-0 flex-1">
+                {title && (
+                  <h2 id={titleId} className="text-xl font-medium">
+                    {title}
+                  </h2>
+                )}
+                {subtitle && <p className="mt-0.5 text-sm text-ink-3">{subtitle}</p>}
+              </div>
+              {dismissable && (
+                <IconButton label="Close" onClick={onClose} className="-mr-2 size-9">
+                  <X className="size-5" />
+                </IconButton>
               )}
-              {subtitle && <p className="mt-0.5 text-sm text-ink-3">{subtitle}</p>}
             </div>
-            {dismissable && (
-              <IconButton label="Close" onClick={onClose} className="-mr-2 size-9">
-                <X className="size-5" />
-              </IconButton>
-            )}
-          </div>
-        )}
+          )}
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">{children}</div>
         {footer && <div className="pb-safe border-t border-line bg-surface px-5 py-3">{footer}</div>}
       </div>
