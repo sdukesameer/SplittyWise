@@ -21,7 +21,7 @@ Last checks, 2027-01-01:
 | Browser suite (`npm run test:e2e`) | 200 passed |
 | Database audit (`./scripts/db audit`) | 23 of 23 PASS |
 | Attack tests (`./scripts/db attack`) | 75 passed, 0 failed |
-| API tests on the live site (`./scripts/db e2e`) | 134 passed |
+| API tests on the live site (`./scripts/db e2e`) | 136 passed |
 
 **Never checked:** a real phone, a signed-in session on the live site, a push notification or digest email actually arriving.
 
