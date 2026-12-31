@@ -24,6 +24,7 @@ import type { Expense, Ledger, Profile, Settlement, Uuid } from '@/domain/types'
 
 export const ledgerKey = (uid: string) => ['ledger', uid] as const
 export const unreadKey = (uid: string) => ['unread', uid] as const
+export const billsKey = (uid: string) => ['bills', uid] as const
 
 /** The last synced ledger, without anything from the outbox in it. */
 let synced: Ledger | null = null
@@ -161,6 +162,7 @@ export function useLedger(me: Uuid) {
 export function invalidateLedger(qc: QueryClient, me: Uuid) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: ledgerKey(me) }),
+    qc.invalidateQueries({ queryKey: billsKey(me) }),
     qc.invalidateQueries({ queryKey: unreadKey(me) }),
     qc.invalidateQueries({ queryKey: ['activity', me] }),
   ])
@@ -212,7 +214,7 @@ export async function flushOutbox(qc: QueryClient, me: Uuid, quiet = false) {
 
 // Everything that changes no figures. Anything else, including a type added
 // later, refetches: a needless fetch is cheaper than a stale balance.
-const QUIET_TYPES = ['comment', 'nudge', 'settle_reminder', 'month_summary', 'weekly_summary', 'recurring_failed', 'account_created']
+const QUIET_TYPES = ['comment', 'nudge', 'settle_reminder', 'month_summary', 'weekly_summary', 'recurring_failed', 'bill_waiting', 'bill_skipped', 'account_created']
 
 export function useRealtime(me: Uuid | undefined) {
   const qc = useQueryClient()
@@ -227,6 +229,7 @@ export function useRealtime(me: Uuid | undefined) {
           const n = (payload.new ?? {}) as { type?: string; title?: string; is_read?: boolean }
           void qc.invalidateQueries({ queryKey: unreadKey(me) })
           void qc.invalidateQueries({ queryKey: ['activity', me] })
+          void qc.invalidateQueries({ queryKey: billsKey(me) })
           if (n.title && !n.is_read) toast(n.title)
           if (n.type && !QUIET_TYPES.includes(n.type)) void qc.invalidateQueries({ queryKey: ledgerKey(me) })
         },

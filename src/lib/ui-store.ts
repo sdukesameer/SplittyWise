@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Uuid } from '@/domain/types'
+import type { Bill, Uuid } from '@/domain/types'
 
 /* App-wide overlays that can be opened from anywhere: the add button, a
    keyboard shortcut, a home-screen shortcut, a notification, a friend or
@@ -10,6 +10,8 @@ export interface AddPrefill {
   groupId?: Uuid
   /** Open straight into the receipt scanner. */
   scan?: boolean
+  /** Give this waiting bill its amount. */
+  bill?: Bill
 }
 
 /** What to settle: everything with one friend, a whole group (null is the

@@ -51,6 +51,8 @@ const WORTH_AN_EMAIL = new Set([
   'recurring_posted',
   // And one that could not post. Nothing moved, which is the problem.
   'recurring_failed',
+  // A bill only this person was asked to put a figure on.
+  'bill_waiting',
   'friend_added',
   'group_added',
   // Only admins ever receive this one, and somebody joining is exactly the
@@ -83,7 +85,7 @@ function fingerprint(n) {
 }
 
 // Types whose body is a "·"-joined set of facts rather than a sentence.
-const LISTED = new Set(['settle_reminder', 'month_summary', 'recurring_failed']);
+const LISTED = new Set(['settle_reminder', 'month_summary', 'recurring_failed', 'bill_waiting']);
 
 // Types where the heading ends in the one figure the mail is about.
 const HERO_FROM_TITLE = new Set(['settlement', 'settlement_undone', 'settlement_declined']);
@@ -98,6 +100,7 @@ const KICKER = {
   month_summary: 'Your month',
   recurring_posted: 'Added automatically',
   recurring_failed: 'Needs a fix',
+  bill_waiting: 'Waiting for an amount',
   expense_added: 'New expense',
   expense_updated: 'Expense changed',
   added_to_expense: 'You were added',
@@ -115,6 +118,7 @@ const LABEL = {
   month_summary: 'Review your spending',
   recurring_posted: 'See the expense',
   recurring_failed: 'Fix it',
+  bill_waiting: 'Add the amount',
   settlement: 'See the payment',
   comment: 'Read the comment',
 };
@@ -243,6 +247,7 @@ export default async (request) => {
   const appUrl = siteUrl(request);
   const deepLink = appUrl +
     (row.type === 'recurring_failed' ? '/recurring'
+      : row.bill_id ? '/bill/' + row.bill_id
       : row.expense_id ? '/expense/' + row.expense_id
       : row.group_id ? '/groups/' + row.group_id
       : '/activity');

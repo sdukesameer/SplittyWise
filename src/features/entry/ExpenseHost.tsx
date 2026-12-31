@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { CalendarDays, Mic, Repeat, ScanLine, StickyNote, Tag, UserRound, UserPlus, Users } from 'lucide-react'
+import { BellRing, CalendarDays, Mic, Repeat, ScanLine, StickyNote, Tag, UserRound, UserPlus, Users } from 'lucide-react'
 import { useAppData } from '@/lib/app-data'
 import { useAuth } from '@/lib/auth'
 import { useSendId } from '@/lib/once'
@@ -9,7 +9,7 @@ import { toast } from '@/lib/toast'
 import { today } from '@/lib/today'
 import { closeAdd, closeEdit, useUi, type AddPrefill } from '@/lib/ui-store'
 import { formatDate } from '@/domain/dates'
-import { money, rupees } from '@/domain/money'
+import { money, rupees, toPaise } from '@/domain/money'
 import { formShows } from '@/domain/people'
 import { firstRepeat } from '@/domain/recurring'
 import { findDuplicate, frequentExpenses, pastDescriptions } from '@/domain/templates'
@@ -18,8 +18,9 @@ import { AmountInput, parseAmount } from '@/components/AmountInput'
 import { Button, Empty, Notice, PickerRow, Sheet, Spinner } from '@/components/ui'
 import { AddFriendSheet } from '@/features/friends/AddFriendSheet'
 import { InviteSheet } from '@/features/invite/InviteSheet'
-import { blankForm, categoryNow, fromExpense, repeatText, toArgs, withDescription, withFriends, withGroup, withSuggestion, withTemplate, type Args, type FormState } from './form'
-import { CategorySheet, EmojiSheet, NoteSheet, PayerSheet, RepeatSheet, TargetSheet } from './pickers'
+import { blankForm, categoryNow, fromBill, fromExpense, repeatText, toArgs, withDescription, withFriends, withGroup, withSuggestion, withTemplate, type Args, type FormState } from './form'
+import { askNames } from '@/features/recurring/rule'
+import { AskSheet, CategorySheet, EmojiSheet, NoteSheet, PayerSheet, RepeatSheet, TargetSheet } from './pickers'
 import { Scanner } from './Scanner'
 import { SplitEditor } from './SplitEditor'
 import { listen, voiceAvailable } from './voice'
@@ -30,14 +31,16 @@ export function ExpenseHost() {
   const { L, me } = useAppData()
   const editing = edit ? L.expenses.find((e) => e.id === edit) : undefined
   if (add) {
-    if (!L.friendIds.length && !Object.keys(L.groups).length) return <NobodyYet />
-    return <ExpenseSheet key="add" initial={openWith(add, L)} scanFirst={add.scan} onClose={closeAdd} />
+    // A bill may be somebody's own, and has its people already.
+    if (!add.bill && !L.friendIds.length && !Object.keys(L.groups).length) return <NobodyYet />
+    return <ExpenseSheet key={add.bill?.id ?? 'add'} initial={openWith(add, L)} scanFirst={add.scan} onClose={closeAdd} />
   }
   if (editing) return <ExpenseSheet key={editing.id} initial={fromExpense(editing, me)} onClose={closeEdit} />
   return null
 }
 
 function openWith(add: AddPrefill, L: Ledger): FormState {
+  if (add.bill) return fromBill(add.bill, L)
   const f = blankForm(L.me, today())
   if (add.groupId && L.groups[add.groupId]) return withGroup(f, L, add.groupId)
   if (add.friendId) return withFriends(f, L, [add.friendId])
@@ -68,7 +71,7 @@ function NobodyYet() {
   )
 }
 
-type Picker = 'target' | 'payer' | 'emoji' | 'category' | 'repeat' | 'note' | 'scan'
+type Picker = 'target' | 'payer' | 'emoji' | 'category' | 'repeat' | 'ask' | 'note' | 'scan'
 
 function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; scanFirst?: boolean; onClose: () => void }) {
   const { L, me, person, firstName, refresh } = useAppData()
@@ -82,7 +85,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
   const amountRef = useRef<HTMLInputElement>(null)
   const sendId = useSendId()
 
-  const templates = useMemo(() => (initial.id ? [] : frequentExpenses(L, 5)), [L, initial.id])
+  const templates = useMemo(() => (initial.id || initial.bill ? [] : frequentExpenses(L, 5)), [L, initial.id, initial.bill])
   const past = useMemo(() => pastDescriptions(L, 200), [L])
   const shows = (key: string) => formShows(profile, key)
   const set = (next: FormState) => {
@@ -95,7 +98,8 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
   const asking = !f.id && accepted === shape
 
   const suggest = () => {
-    if (f.id) return
+    // A bill's amount is what is being asked for: last time's is not it.
+    if (f.id || f.bill) return
     const typed = f.description.trim().toLowerCase()
     const hit = typed && past.find((t) => t.description.toLowerCase() === typed)
     if (hit) set(withSuggestion(f, L, hit))
@@ -105,7 +109,10 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
     if (busy) return
     const sent = toArgs(f, L)
     if ('problem' in sent) return setError(sent.problem)
-    const args: Args = f.id ? sent.args : { ...sent.args, p_id: sendId(sent.args) }
+    // Whoever was to be asked has been taken off it: say so, rather than
+    // repeat this amount every month.
+    if (!f.id && f.repeat && f.ask && !f.ask.some((id) => f.people.includes(id))) return setError('Choose who to remind for the next amount.')
+    const args: Args = f.id ? sent.args : { ...sent.args, p_id: f.bill ?? sendId(sent.args) }
 
     // The same amount on the same day between the same people is usually one
     // bill entered twice, often by two people. Asked once.
@@ -144,10 +151,13 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
       return setError(errorMessage(problem))
     }
 
+    // Filled in earlier from another device: the first amount stands.
+    const stands = f.bill ? (await supabase.from('expenses').select('amount').eq('id', f.bill).maybeSingle()).data : null
     const next = !f.id && f.repeat ? await createRepeat(f, args, me) : null
     onClose()
     void refresh()
-    if (next && 'problem' in next) toast(`Saved, but the repeat was not: ${next.problem}`, 'error')
+    if (stands && toPaise(stands.amount as string) !== f.amountPaise) toast(`You had already added this as ${money(toPaise(stands.amount as string))}. Edit that expense if it is wrong.`, 'warning')
+    else if (next && 'problem' in next) toast(`Saved, but the repeat was not: ${next.problem}`, 'error')
     else toast(f.id ? 'Expense updated' : next ? `Added. Next: ${next.description}, ${formatDate(next.next_run)}` : 'Expense added')
   }
 
@@ -165,7 +175,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
       <Sheet
         open
         onClose={onClose}
-        title={f.id ? 'Edit expense' : 'Add an expense'}
+        title={f.id ? 'Edit expense' : f.bill ? 'Add the amount' : 'Add an expense'}
         footer={
           <div>
             {error && (
@@ -204,7 +214,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
               placeholder="What was it for?"
               aria-label="Description"
               value={f.description}
-              data-autofocus={initial.id || scanFirst ? undefined : true}
+              data-autofocus={initial.id || initial.bill || scanFirst ? undefined : true}
               onChange={(e) => set(withDescription(f, e.target.value))}
               onBlur={suggest}
               onKeyDown={(e) => {
@@ -230,7 +240,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
             )}
           </div>
 
-          <AmountInput inputRef={amountRef} text={f.amountText} onText={(text) => set({ ...f, amountText: text, amountPaise: parseAmount(text) })} onEnter={save} />
+          <AmountInput autoFocus={!!initial.bill} inputRef={amountRef} text={f.amountText} onText={(text) => set({ ...f, amountText: text, amountPaise: parseAmount(text) })} onEnter={save} />
 
           <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
             <PickerRow icon={<Users className="size-4" />} label="Split with" value={targetText} empty={f.people.length < 2} onClick={() => setPicker('target')} />
@@ -252,7 +262,10 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
           {(shows('category') || shows('repeat') || shows('note') || shows('scan') || !!f.items?.length) && (
             <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
               {shows('category') && <PickerRow icon={<Tag className="size-4" />} label="Category" value={categoryNow(f)} onClick={() => setPicker('category')} />}
-              {shows('repeat') && !f.id && <PickerRow icon={<Repeat className="size-4" />} label="Repeats" value={repeatText(f)} empty={!f.repeat} onClick={() => setPicker('repeat')} />}
+              {shows('repeat') && !f.id && !f.bill && <PickerRow icon={<Repeat className="size-4" />} label="Repeats" value={repeatText(f)} empty={!f.repeat} onClick={() => setPicker('repeat')} />}
+              {f.repeat && (
+                <PickerRow icon={<BellRing className="size-4" />} label="Next amount" value={f.ask ? `Ask ${askNames(f.ask, me, firstName, true)}` : 'The same'} empty={!f.ask} onClick={() => setPicker('ask')} />
+              )}
               {/* Hidden in Account, but never for one already itemised. */}
               {(shows('scan') || !!f.items?.length) && (
                 <PickerRow icon={<ScanLine className="size-4" />} label="Receipt" value={f.items?.length ? `${f.items.length} ${f.items.length === 1 ? 'item' : 'items'}` : 'Scan to itemise'} empty={!f.items?.length} onClick={() => setPicker('scan')} />
@@ -268,6 +281,7 @@ function ExpenseSheet({ initial, scanFirst, onClose }: { initial: FormState; sca
       {picker === 'emoji' && <EmojiSheet value={f.emoji} onPick={(emoji) => set({ ...f, emoji, emojiManual: true })} onClose={close} />}
       {picker === 'category' && <CategorySheet f={f} set={set} onClose={close} />}
       {picker === 'repeat' && <RepeatSheet f={f} set={set} onClose={close} />}
+      {picker === 'ask' && <AskSheet f={f} set={set} onClose={close} />}
       {picker === 'note' && <NoteSheet f={f} set={set} onClose={close} />}
       {picker === 'scan' && (
         <Scanner
@@ -332,12 +346,14 @@ function optimistic(f: FormState, args: Args, me: string): Expense {
     expense_splits: args.p_splits,
     expense_payers: args.p_payers ?? [{ user_id: f.payerId, amount: args.p_amount }],
     pending: true,
+    ...(f.bill && { fills: f.bill }),
   }
 }
 
 /** The rule posts the next one; today's has just been added. */
 async function createRepeat(f: FormState, args: Args, me: string) {
   const first = firstRepeat(f.date, f.repeat!, f.repeat === 'monthly' ? f.repeatAnchor : null, args.p_description)
+  const ask = f.ask?.filter((id) => f.people.includes(id))
   const { error } = await supabase.from('recurring_expenses').insert({
     group_id: f.groupId,
     payer_id: f.payerId,
@@ -347,7 +363,9 @@ async function createRepeat(f: FormState, args: Args, me: string) {
     category: args.p_category,
     split_mode: f.mode,
     splits: args.p_splits,
-    payers: args.p_payers,
+    payers: ask?.length ? null : args.p_payers,
+    // Left out for an ordinary one.
+    ...(ask?.length && { ask }),
     notes: f.note || null,
     cadence: f.repeat,
     day_of_month: first.day_of_month,

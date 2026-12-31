@@ -9,6 +9,12 @@ import {
 import { computeSplit, prorate, splitsPayload, type SplitResult } from '@/domain/splits'
 import type { Cadence, IsoDate, Ledger, Paise, RecurringRule, Uuid } from '@/domain/types'
 
+/** "You and Ravi", or "you and Ravi" inside a sentence. */
+export function askNames(ids: readonly Uuid[], me: Uuid, firstName: (id: Uuid) => string, inside = false): string {
+  const names = [...ids].sort((a, b) => Number(b === me) - Number(a === me)).map((id) => (id === me ? (inside ? 'you' : 'You') : firstName(id)))
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? 'nobody')
+}
+
 export const dayOf = (iso: IsoDate) => Number(iso.slice(8, 10))
 
 /**
@@ -60,15 +66,17 @@ export interface RuleDraft {
   mode: 'equal' | 'exact'
   included: Record<Uuid, boolean>
   exact: Record<Uuid, Paise>
+  /** The amount changes each time, and these people are asked for it. */
+  ask: Uuid[] | null
 }
 
 export function draftOf(rule: RecurringRule, today: IsoDate): RuleDraft {
   const start = catchUp(rule, today)
-  const amountPaise = toPaise(rule.amount)
+  const amountPaise = toPaise(rule.amount ?? 0)
   return {
     name: start.description,
     amountPaise,
-    amountText: rupees(amountPaise),
+    amountText: amountPaise ? rupees(amountPaise) : '',
     cadence: rule.cadence,
     day: rule.day_of_month || dayOf(start.next_run),
     date: start.next_run,
@@ -79,6 +87,7 @@ export function draftOf(rule: RecurringRule, today: IsoDate): RuleDraft {
     mode: rule.split_mode === 'equal' ? 'equal' : 'exact',
     included: {},
     exact: {},
+    ask: rule.ask ?? null,
   }
 }
 
@@ -118,6 +127,14 @@ export function withDate(d: RuleDraft, picked: IsoDate, today: IsoDate): RuleDra
   return { ...movedTo(next, target), base: picked }
 }
 
+/** Setting one up, the date says which day it means: the 2nd is the 2nd, even
+ *  if the form opened on the 1st and so on "Start". The name is for that first
+ *  bill already, so a month in it stays as typed. */
+export function withFirstDate(d: RuleDraft, picked: IsoDate, today: IsoDate): RuleDraft | { problem: string } {
+  const next = withDate({ ...d, pickingDay: d.pickingDay || onDayOfMonth(picked, d.day) !== picked }, picked, today)
+  return 'problem' in next ? next : { ...next, name: d.name }
+}
+
 /** Exact shares that added up carry to a new amount in proportion. */
 export function withAmount(d: RuleDraft, amountPaise: Paise, amountText: string): RuleDraft {
   const next = { ...d, amountPaise, amountText }
@@ -133,8 +150,14 @@ const roundingOf = (rule: RecurringRule, L: Ledger) => (rule.group_id && L.group
  *  split mode: a percentage split stays one. */
 function storedRows(rule: RecurringRule, d: RuleDraft, L: Ledger) {
   if (d.amountPaise <= 0) return []
-  if (d.amountPaise === toPaise(rule.amount)) return rule.splits ?? []
+  if (d.amountPaise === toPaise(rule.amount ?? 0)) return rule.splits ?? []
   return rescaleRows(rule.splits, d.amountPaise, { equal: rule.split_mode === 'equal', rounding: roundingOf(rule, L), payerId: rule.payer_id })
+}
+
+/** Who is in it. A rule with no amount has no shares to go by. */
+export function whoIsIn(rule: RecurringRule, d: RuleDraft, people: Uuid[]): Uuid[] {
+  if (!d.touched) return people.filter((id) => (rule.splits ?? []).some((s) => s.user_id === id))
+  return people.filter((id) => (d.mode === 'exact' ? (d.exact[id] ?? 0) > 0 : d.included[id] !== false))
 }
 
 export function draftSplit(rule: RecurringRule, d: RuleDraft, people: Uuid[], L: Ledger): SplitResult {
@@ -149,27 +172,50 @@ export function draftSplit(rule: RecurringRule, d: RuleDraft, people: Uuid[], L:
 export function touched(rule: RecurringRule, d: RuleDraft, people: Uuid[], L: Ledger): RuleDraft {
   if (d.touched) return d
   const now = draftSplit(rule, d, people, L).byUser
-  return { ...d, touched: true, exact: { ...now }, included: Object.fromEntries(people.map((id) => [id, (now[id] ?? 0) > 0])) }
+  return { ...d, touched: true, exact: { ...now }, included: Object.fromEntries(people.map((id) => [id, whoIsIn(rule, d, people).includes(id)])) }
 }
 
 /** What will happen, two postings ahead: a short month and a month moving in
  *  the name both show. */
-export function previewOf(d: RuleDraft, today: IsoDate): string {
+export function previewOf(d: RuleDraft, today: IsoDate, asked = ''): string {
   if (!d.active) return 'Paused. Nothing is added until it is switched back on.'
   const name = d.name.trim()
-  if (!name || d.amountPaise <= 0) return ''
+  if (!name || (d.ask ? !d.ask.length : d.amountPaise <= 0)) return ''
   const day = d.cadence === 'monthly' ? d.day : null
   const then = nextOccurrence(d.date, d.cadence, day)
+  const when = d.date === today ? 'today' : `on ${formatDate(d.date)}`
+  if (d.ask) return `${repeatLabel(d.cadence, day)}. "${name}" appears ${when} with no amount, and ${asked} will be reminded every morning until it is filled in or skipped.`
   return (
-    `${repeatLabel(d.cadence, day)}. Adds ${money(d.amountPaise)} as "${name}" ${d.date === today ? 'today' : `on ${formatDate(d.date)}`}, ` +
+    `${repeatLabel(d.cadence, day)}. Adds ${money(d.amountPaise)} as "${name}" ${when}, ` +
     `then "${shiftMonthWords(name, monthsBetween(d.date, then))}" on ${formatDate(then)}.`
   )
 }
 
 export function patchOf(rule: RecurringRule, d: RuleDraft, people: Uuid[], L: Ledger, today: IsoDate, firstName: (id: Uuid) => string): { patch: Partial<RecurringRule> } | { problem: string } {
   if (!d.name.trim()) return { problem: 'Give it a name.' }
-  if (d.amountPaise <= 0) return { problem: 'Enter an amount greater than zero.' }
+  if (!d.ask && d.amountPaise <= 0) return { problem: 'Enter an amount greater than zero.' }
   if (d.date < today) return { problem: 'Pick today or a later date for the next one.' }
+
+  const dates: Partial<RecurringRule> = {
+    description: d.name.trim(),
+    cadence: d.cadence,
+    day_of_month: d.cadence === 'monthly' ? d.day : null,
+    next_run: d.date,
+    active: d.active,
+    // An edit is a fresh start. The next run says if it still fails.
+    last_error: null,
+  }
+  if (d.ask) {
+    const ids = whoIsIn(rule, d, people)
+    if (!ids.length) return { problem: 'Choose who it is split between.' }
+    if (!d.ask.length) return { problem: 'Choose who to remind.' }
+    const issue = issueFor(L, rule.group_id, ids, payerIds(rule), firstName)
+    if (issue) return { problem: issue }
+    // Shares left alone keep last time's proportions. Otherwise it is equal
+    // between whoever is ticked, as there is no amount to divide.
+    if (!d.touched && rule.amount) return { patch: { ...dates, ask: d.ask, payers: null } }
+    return { patch: { ...dates, ask: d.ask, payers: null, amount: null, split_mode: 'equal', splits: ids.map((user_id) => ({ user_id, amount: '0' })) } }
+  }
 
   const result = draftSplit(rule, d, people, L)
   if (d.touched && !result.valid) return { problem: result.message + '.' }
@@ -178,16 +224,11 @@ export function patchOf(rule: RecurringRule, d: RuleDraft, people: Uuid[], L: Le
   const issue = issueFor(L, rule.group_id, inIt, payerIds(rule), firstName)
   if (issue) return { problem: issue }
 
-  const moved = d.amountPaise !== toPaise(rule.amount)
+  const moved = d.amountPaise !== toPaise(rule.amount ?? 0)
   const patch: Partial<RecurringRule> = {
-    description: d.name.trim(),
+    ...dates,
     amount: rupees(d.amountPaise),
-    cadence: d.cadence,
-    day_of_month: d.cadence === 'monthly' ? d.day : null,
-    next_run: d.date,
-    active: d.active,
-    // An edit is a fresh start. The next run says if it still fails.
-    last_error: null,
+    ...(rule.ask && { ask: null }),
   }
   if (d.touched) {
     patch.splits = splitsPayload(Object.fromEntries(inIt.map((id) => [id, result.byUser[id]])))

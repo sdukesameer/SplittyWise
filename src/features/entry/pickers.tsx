@@ -12,6 +12,7 @@ import { MoneyField } from '@/components/AmountInput'
 import { Button, Empty, OptionList, Sheet } from '@/components/ui'
 import { NewCategorySheet } from '@/features/categories/CategorySheets'
 import { Tick } from '@/features/groups/GroupForms'
+import { AskPicker } from '@/features/recurring/AskPicker'
 import { withFriends, withGroup, withPayers, type FormState } from './form'
 
 interface PickerProps {
@@ -265,6 +266,40 @@ export function RepeatSheet({ f, set, onClose }: PickerProps) {
           { value: 'yearly', label: 'Every year' },
         ]}
       />
+    </Sheet>
+  )
+}
+
+/** Electricity is never the same twice: ask for the figure instead of repeating it. */
+export function AskSheet({ f, set, onClose }: PickerProps) {
+  const { me } = useAppData()
+  const ask = (f.ask ?? []).filter((id) => f.people.includes(id))
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Next amount"
+      size="sm"
+      footer={
+        <Button className="w-full" disabled={!!f.ask && !ask.length} onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      <OptionList
+        value={f.ask ? 'ask' : 'same'}
+        onPick={(v) => set({ ...f, ask: v === 'same' ? null : ask.length ? ask : [me] })}
+        options={[
+          { value: 'same', label: 'The same every time', hint: 'Added on its own, like rent' },
+          { value: 'ask', label: 'It changes each time', hint: 'A blank bill waits for its amount, like electricity' },
+        ]}
+      />
+      {f.ask && (
+        <div className="mt-5">
+          <h3 className="label">Remind every morning until it is filled in</h3>
+          <AskPicker people={f.people} value={ask} onChange={(next) => set({ ...f, ask: next })} />
+        </div>
+      )}
     </Sheet>
   )
 }

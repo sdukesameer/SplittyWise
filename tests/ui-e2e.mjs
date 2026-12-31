@@ -662,6 +662,108 @@ step('groups, categories, trash, repeats', async () => {
   await ctx.close()
 })
 
+/* A bill whose amount changes: set up, reminded about, filled in, skipped ------- */
+step('bills that change', async () => {
+  const BILL = '00000000-0000-4000-8000-000000009100'
+  const { page, ctx } = await newPage({ mobile: true })
+  await signIn(page)
+  await sees(page, /Waiting for an amount[\s\S]*Electricity[\s\S]*You and Ravi reminded/)
+  check('a bill with no amount waits on Home', true)
+
+  // Where a phone notification leads.
+  await go(page, '/bill/' + BILL)
+  await page.waitForSelector('[role=dialog] input[inputmode]', { timeout: 5000 })
+  await sees(page, /Add the amount/)
+  await sleep(400)
+  check('the cursor is in the amount', await page.evaluate(() => document.activeElement?.inputMode === 'decimal' || document.activeElement?.hasAttribute('inputmode')))
+  await page.keyboard.type('1800')
+  await tap(page, /^add expense/)
+  await noSheet(page)
+  const made = await row(page, 'expenses', 'id', BILL)
+  check('it becomes one expense, split as set up', !!made && Number(made.amount) === 1800 && made.expense_splits.length === 3 && made.payer_id.endsWith('02'), JSON.stringify(made))
+  await page.waitForFunction(() => !/Waiting for an amount/.test(document.body.innerText), { timeout: 5000 })
+  check('and stops waiting', true)
+  await go(page, '/bill/' + BILL)
+  await page.waitForFunction((id) => location.pathname === '/expense/' + id, { timeout: 5000 }, BILL)
+  check('an old reminder then opens the expense', true)
+
+  await go(page, '/recurring')
+  await sees(page, /Rent/)
+  await clickText(page, 'main button', /^add a bill that changes/)
+  await page.waitForSelector('[role=dialog] input[placeholder=Electricity]', { timeout: 4000 })
+  await sleep(400)
+  await page.type('[role=dialog] input[placeholder=Electricity]', 'Water bill')
+  // The 2nd of next month, whatever today is.
+  const second = await page.$eval('[role=dialog] input[type=date]', (i) => {
+    const [y, m] = i.min.split('-').map(Number)
+    const v = `${m === 12 ? y + 1 : y}-${String((m % 12) + 1).padStart(2, '0')}-02`
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v)
+    i.dispatchEvent(new Event('input', { bubbles: true }))
+    return v
+  })
+  await clickLabel(page, 'Remind Ravi Kumar')
+  await sees(page, /Ravi will be reminded|you and Ravi will be reminded|Ravi and you will be reminded/)
+  await tap(page, /^set it up/)
+  await noSheet(page)
+  const rule = await row(page, 'recurring_expenses', 'description', 'Water bill')
+  check('a bill for two people to fill in is set up with no amount', rule?.amount === null && rule.ask.length === 2 && rule.splits.length === 3 && rule.day_of_month === 2 && rule.next_run === second, JSON.stringify(rule))
+  await sees(page, /Water bill[\s\S]*Asks for the amount/)
+
+  // From the add form: this one has its amount, the next is asked for.
+  await go(page, FLAT)
+  await sees(page, /Blinkit groceries/)
+  await page.keyboard.press('n')
+  await fill(page, 'Description', 'Gas refill')
+  await page.type('[role=dialog] input[inputmode]', '900')
+  await tap(page, /^repeats/)
+  await tap(page, /^start of every month/)
+  await tap(page, /^next amount/)
+  await clickText(page, '[role=dialog] [role=radio]', /^it changes each time/)
+  await sees(page, /Remind every morning/)
+  await tap(page, /^done/)
+  await tap(page, /^add expense/)
+  await noSheet(page)
+  const gas = await page.waitForFunction(() => globalThis.__mock.recurring_expenses.find((r) => r.description === 'Gas refill'), { timeout: 4000 }).then((h) => h.jsonValue())
+  check('one that repeats can ask from next time', gas.ask?.length === 1, JSON.stringify(gas))
+
+  await page.evaluate((id) => {
+    const b = globalThis.__mock.pending_bills[0]
+    globalThis.__mock.pending_bills.push({ ...b, id, description: 'Internet', filled_at: null })
+  }, BILL.replace('9100', '9101'))
+  await page.reload({ waitUntil: 'networkidle0' })
+  await ctx.close()
+
+  // Skipping, offline filling: a fresh copy of the same data.
+  const again = await newPage({ mobile: true })
+  await signIn(again.page)
+  await sees(again.page, /Waiting for an amount/)
+  await clickText(again.page, 'main button', /^add the amount$/)
+  await again.page.waitForSelector('[role=dialog] input[inputmode]', { timeout: 4000 })
+  await sleep(400)
+  await again.page.setOfflineMode(true)
+  await again.page.keyboard.type('700')
+  await tap(again.page, /^add expense/)
+  await sees(again.page, /Saved on this device/)
+  await again.page.waitForFunction(() => !/Waiting for an amount/.test(document.body.innerText), { timeout: 5000 })
+  check('one filled in offline is not asked for again', true)
+  await again.page.setOfflineMode(false)
+  await again.page.waitForFunction((id) => globalThis.__mock.expenses.some((e) => e.id === id), { timeout: 8000 }, BILL)
+  check('and is sent as that bill', true)
+  await again.ctx.close()
+
+  const third = await newPage({ mobile: true })
+  await signIn(third.page)
+  await go(third.page, FLAT)
+  await sees(third.page, /Waiting for an amount/)
+  await clickText(third.page, 'main button', /^skip$/)
+  await sees(third.page, /Ravi is told/)
+  await tap(third.page, /^skip this one/)
+  await third.page.waitForFunction(() => !/Waiting for an amount/.test(document.body.innerText), { timeout: 5000 })
+  check('one can be skipped', !!(await row(third.page, 'pending_bills', 'id', BILL)).skipped_at)
+  clean(third.page, 'bills that change')
+  await third.ctx.close()
+})
+
 /* The look: the torn bill is really drawn, and everything can be read. */
 const contrasts = (page) =>
   page.evaluate(() => {
@@ -707,6 +809,7 @@ step('worst case data', async () => {
         e.description = 'Security deposit and three months advance rent for the new flat'
         e.expense_splits.forEach((x, i) => (x.amount = i ? '428189.30' : '428189.29'))
         s.recurring_expenses[0].amount = '1284567.89'
+        s.pending_bills[0].description = 'Electricity for the common areas, lift and water pump'
         s.settlements.unshift({ ...s.settlements[0], id: '00000000-0000-4000-8000-000000009001', amount: '123456.78', confirmed_at: null })
       },
     })

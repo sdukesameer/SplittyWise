@@ -35,10 +35,15 @@ export function message(row) {
     // A rule that could not post is fixed on the rules page, not on any
     // one expense.
     url: row.type === 'recurring_failed' ? '/recurring'
+      // Straight to the form for that bill's amount.
+      : row.bill_id ? '/bill/' + row.bill_id
       : row.expense_id ? '/expense/' + row.expense_id
       : row.group_id ? '/groups/' + row.group_id
       : '/activity',
-    tag: 'n-' + row.id,
+    // Each morning's reminder replaces yesterday's on the lock screen.
+    // Without renotify a replacement makes no sound.
+    tag: row.bill_id ? 'bill-' + row.bill_id : 'n-' + row.id,
+    ...(row.bill_id && { renotify: true }),
   };
 }
 

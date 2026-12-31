@@ -18,6 +18,7 @@ import { ExpenseHost } from './features/entry/ExpenseHost'
 import { redeemPendingInvite } from './features/invite/InviteSheet'
 import { LockGate } from './features/lock/LockGate'
 import { runDueRecurring } from './features/recurring/run'
+import { OpenBill } from './features/recurring/WaitingBills'
 import { SearchHost } from './features/search/SearchHost'
 import { SettleHost } from './features/settle/SettleHost'
 import { AuthScreen, ResetPassword } from './routes/Auth'
@@ -85,6 +86,7 @@ function SignedIn() {
           <Route path="groups/:id" element={<Page><Group /></Page>} />
           <Route path="groups/:id/settings" element={<Page><GroupSettings /></Page>} />
           <Route path="expense/:id" element={<Page><Expense /></Page>} />
+          <Route path="bill/:id" element={<OpenBill />} />
           <Route path="activity" element={<Page><Activity /></Page>} />
           <Route path="insights" element={<Page><Insights /></Page>} />
           <Route path="account" element={<Page><Account /></Page>} />

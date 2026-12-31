@@ -7,6 +7,7 @@ export async function runDueRecurring(refresh: () => Promise<unknown>) {
   const { data, error } = await supabase.rpc('run_due_recurring')
   // Offline, or nothing deployed to answer: the next run picks it up.
   if (error || !data) return
+  if (data.blank > 0) await refresh()
   if (data.posted > 0) {
     toast(data.posted === 1 ? 'Added 1 repeating expense' : `Added ${data.posted} repeating expenses`)
     await refresh()

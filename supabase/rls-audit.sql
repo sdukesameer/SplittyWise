@@ -21,7 +21,9 @@ with expected_tables(name) as (
          -- Which digests have been sent. Server only.
          ('notification_log'),
          -- How many addresses somebody has looked up. Server only.
-         ('email_lookups')
+         ('email_lookups'),
+         -- Bills waiting for their amount
+         ('pending_bills')
 ),
 
 -- The admin tables no client may write to, whatever role it holds. Writes
@@ -51,7 +53,7 @@ present as (
   select
     'every expected table exists' as check,
     case when count(*) = 0 then 'PASS' else 'FAIL' end as result,
-    coalesce(string_agg(e.name, ', '), 'all 25 present') as detail
+    coalesce(string_agg(e.name, ', '), 'all 26 present') as detail
   from expected_tables e
   where not exists (
     select 1 from pg_tables t

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pause, Play, Repeat } from 'lucide-react'
+import { Pause, Play, Plus, Repeat } from 'lucide-react'
 import { useAppData } from '@/lib/app-data'
 import { cn } from '@/lib/cn'
 import { confirmDialog } from '@/lib/confirm'
@@ -9,21 +9,23 @@ import { toast } from '@/lib/toast'
 import { today } from '@/lib/today'
 import { openAdd } from '@/lib/ui-store'
 import { formatDate } from '@/domain/dates'
+import { categoryForEmoji, guessEmoji } from '@/domain/emoji'
 import { money, toPaise } from '@/domain/money'
 import { CADENCES, monthAnchor, repeatLabel, ruleSplitPeople, shiftMonthWords } from '@/domain/recurring'
-import type { RecurringRule } from '@/domain/types'
-import { catchUp, draftOf, draftSplit, issueFor, patchOf, payerIds, previewOf, touched, withAmount, withAnchor, withCadence, withDate, type RuleDraft } from '@/features/recurring/rule'
+import type { Ledger, RecurringRule } from '@/domain/types'
+import { askNames, catchUp, draftOf, draftSplit, issueFor, patchOf, payerIds, previewOf, touched, withAmount, withAnchor, withCadence, whoIsIn, withDate, withFirstDate, type RuleDraft } from '@/features/recurring/rule'
 import { runDueRecurring } from '@/features/recurring/run'
+import { AskPicker } from '@/features/recurring/AskPicker'
 import { Tick } from '@/features/groups/GroupForms'
 import { AmountInput, MoneyField, parseAmount } from '@/components/AmountInput'
 import { Avatar } from '@/components/Avatar'
 import { BackBar } from '@/components/BackBar'
 import { Button, Empty, Field, IconButton, Money, Notice, Segmented, Sheet, Spinner, Switch } from '@/components/ui'
 
-const COLUMNS = 'id, group_id, payer_id, amount, description, emoji, category, notes, cadence, day_of_month, next_run, last_run, runs, active, splits, payers, split_mode, created_by, last_error'
+const COLUMNS = 'id, group_id, payer_id, amount, description, emoji, category, notes, cadence, day_of_month, next_run, last_run, runs, active, splits, payers, split_mode, created_by, last_error, ask'
 
 export default function Recurring() {
-  const { me } = useAppData()
+  const { L, me } = useAppData()
   const qc = useQueryClient()
   const key = ['recurring', me]
   const [editing, setEditing] = useState<RecurringRule | null>(null)
@@ -40,7 +42,10 @@ export default function Recurring() {
   return (
     <div className="mx-auto max-w-2xl">
       <BackBar to="/account" label="Account" />
-      <p className="mb-4 px-1 text-sm text-ink-3">Added on their own just after midnight on the day, whether or not anybody has the app open. A month in the name moves with it.</p>
+      <p className="mb-3 px-1 text-sm text-ink-3">Added on their own just after midnight on the day, whether or not anybody has the app open. A month in the name moves with it.</p>
+      <Button variant="secondary" size="sm" className="mb-4" icon={<Plus className="size-4" />} onClick={() => setEditing(newBill(L))}>
+        Add a bill that changes
+      </Button>
       {error ? (
         <div className="card">
           <Empty title="Could not load these">{errorMessage(error)}</Empty>
@@ -52,7 +57,7 @@ export default function Recurring() {
       ) : !data.length ? (
         <div className="card">
           <Empty icon={<Repeat className="size-6" />} title="Nothing repeats yet" action={<Button onClick={() => openAdd()}>Add an expense</Button>}>
-            Rent, wifi, the cook. Add it once and choose Repeats.
+            Rent, wifi, the cook: add it once and choose Repeats. For electricity or water, use “Add a bill that changes”.
           </Empty>
         </div>
       ) : (
@@ -62,10 +67,21 @@ export default function Recurring() {
           ))}
         </div>
       )}
-      {editing && <RuleSheet key={editing.id} rule={editing} reload={reload} onClose={() => setEditing(null)} />}
+      {editing && <RuleSheet key={editing.id} initial={editing} reload={reload} onClose={() => setEditing(null)} />}
     </div>
   )
 }
+
+/** A bill with no amount yet, in the group used last. */
+function newBill(L: Ledger): RecurringRule {
+  const recent = L.expenses.find((e) => e.group_id && L.groups[e.group_id])?.group_id ?? Object.keys(L.groups)[0] ?? null
+  return {
+    id: '', group_id: recent, payer_id: L.me, amount: null, description: '', emoji: null, category: null, split_mode: 'equal', splits: everyoneIn(L, recent), payers: null, notes: null,
+    cadence: 'monthly', day_of_month: null, next_run: today(), last_run: null, runs: 0, active: true, created_by: L.me, last_error: null, ask: [L.me],
+  }
+}
+
+const everyoneIn = (L: Ledger, groupId: string | null) => (groupId ? (L.members[groupId] ?? []) : [L.me]).map((user_id) => ({ user_id, amount: '0' }))
 
 /** Writes to a rule. RLS returns no row for one that is somebody else's. */
 async function updateRule(id: string, patch: Partial<RecurringRule>): Promise<string | null> {
@@ -74,12 +90,26 @@ async function updateRule(id: string, patch: Partial<RecurringRule>): Promise<st
   return data?.length ? null : 'Only the person who set this up can change it.'
 }
 
+async function addRule(rule: RecurringRule, patch: Partial<RecurringRule>): Promise<string | null> {
+  const emoji = guessEmoji(patch.description)
+  const { error } = await supabase.from('recurring_expenses').insert({
+    group_id: rule.group_id,
+    payer_id: rule.payer_id,
+    created_by: rule.created_by,
+    emoji,
+    category: categoryForEmoji(emoji),
+    ...patch,
+  })
+  return error?.message ?? null
+}
+
 function RuleRow({ rule, onEdit, reload }: { rule: RecurringRule; onEdit: () => void; reload: () => Promise<unknown> }) {
   const { L, me, person, firstName, refresh } = useAppData()
   const [busy, setBusy] = useState(false)
   const mine = rule.created_by === me
   const group = rule.group_id ? L.groups[rule.group_id] : null
   const n = rule.splits?.length ?? 0
+  const amount = rule.ask ? 'Asks for the amount' : <Money paise={toPaise(rule.amount ?? 0)} />
   const issue = !mine
     ? ''
     : issueFor(L, rule.group_id, (rule.splits ?? []).map((s) => s.user_id), payerIds(rule), firstName) || (rule.last_error ? `The last try failed: ${rule.last_error}` : '')
@@ -115,11 +145,12 @@ function RuleRow({ rule, onEdit, reload }: { rule: RecurringRule; onEdit: () => 
           {shiftMonthWords(rule.description, 1) !== rule.description && ' · the month moves each time'}
           {!mine && ` · set up by ${firstName(rule.created_by)}`}
         </span>
+        {rule.ask && <span className="block text-xs text-ink-3">Reminds {askNames(rule.ask, me, firstName, true)}</span>}
         {/* Beside the text there is no room left for it on a phone. */}
-        <Money paise={toPaise(rule.amount)} className="mt-1 block text-sm font-medium sm:hidden" />
+        <span className="mt-1 block text-sm font-medium sm:hidden">{amount}</span>
         {issue && <span className="mt-1 block text-xs font-medium text-bad">{issue}</span>}
       </span>
-      <Money paise={toPaise(rule.amount)} className="hidden text-sm font-medium sm:block" />
+      <span className="hidden text-sm font-medium sm:block">{amount}</span>
     </>
   )
   return (
@@ -140,12 +171,18 @@ function RuleRow({ rule, onEdit, reload }: { rule: RecurringRule; onEdit: () => 
   )
 }
 
+/** Three across a narrow phone. */
+const SHORT: Record<RecurringRule['cadence'], string> = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
+
 const MODE_WORDS: Partial<Record<RecurringRule['split_mode'], string>> = { percent: 'percentages', shares: 'shares', adjust: 'adjustments' }
 
-function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () => Promise<unknown>; onClose: () => void }) {
+function RuleSheet({ initial, reload, onClose }: { initial: RecurringRule; reload: () => Promise<unknown>; onClose: () => void }) {
   const { L, me, person, firstName, refresh } = useAppData()
   const now = today()
-  const [d, setD] = useState(() => draftOf(rule, now))
+  const isNew = !initial.id
+  // Only a new one can move to another group, or have somebody else pay.
+  const [rule, setRule] = useState(initial)
+  const [d, setD] = useState(() => draftOf(initial, now))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const date = useRef<HTMLInputElement>(null)
@@ -157,7 +194,11 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
   }
   const result = draftSplit(rule, d, people, L)
   const inIt = people.filter((id) => (result.byUser[id] ?? 0) > 0)
-  const issue = issueFor(L, rule.group_id, inIt, payerIds(rule), firstName)
+  const chosen = d.ask ? whoIsIn(rule, d, people) : inIt
+  const issue = issueFor(L, rule.group_id, chosen, payerIds(rule), firstName)
+  // In a group, anybody there. Without one, only people on the bill can see it.
+  const askable = people.filter((id) => !gone.includes(id) && (rule.group_id || id === me || chosen.includes(id)))
+  const ask = d.ask?.filter((id) => askable.includes(id)) ?? null
 
   const setMode = (mode: RuleDraft['mode']) => {
     const t = touched(rule, d, people, L)
@@ -168,16 +209,16 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
   }
 
   const save = async () => {
-    const out = patchOf(rule, d, people, L, now, firstName)
+    const out = patchOf(rule, { ...d, ask }, people, L, now, firstName)
     if ('problem' in out) return setError(out.problem)
     setBusy(true)
-    const problem = await updateRule(rule.id, out.patch)
+    const problem = isNew ? await addRule(rule, out.patch) : await updateRule(rule.id, out.patch)
     if (problem) {
       setBusy(false)
       return setError(problem)
     }
     onClose()
-    toast('Saved')
+    toast(isNew ? `Set up. First one ${d.date <= now ? 'today' : `on ${formatDate(d.date)}`}` : 'Saved')
     // One moved to today is added now, not at the next tick.
     if (d.active && d.date <= now) await runDueRecurring(refresh)
     await reload()
@@ -202,7 +243,7 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
     <Sheet
       open
       onClose={onClose}
-      title="Change repeating expense"
+      title={isNew ? 'A bill that changes' : 'Change repeating expense'}
       footer={
         <div>
           {error && (
@@ -211,11 +252,13 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
             </Notice>
           )}
           <div className="flex gap-2">
-            <Button variant="danger" onClick={stop}>
-              Stop
-            </Button>
+            {!isNew && (
+              <Button variant="danger" onClick={stop}>
+                Stop
+              </Button>
+            )}
             <Button className="flex-1" loading={busy} onClick={save}>
-              Save changes
+              {isNew ? 'Set it up' : 'Save changes'}
             </Button>
           </div>
         </div>
@@ -223,16 +266,57 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
     >
       <div className="space-y-5">
         <Field label="What it is for">
-          <input className="field" maxLength={80} value={d.name} onChange={(e) => set({ ...d, name: e.target.value })} />
+          <input className="field" maxLength={80} placeholder={isNew ? 'Electricity' : undefined} data-autofocus={isNew || undefined} value={d.name} onChange={(e) => set({ ...d, name: e.target.value })} />
         </Field>
-        <div>
-          <span className="label">Amount</span>
-          <AmountInput text={d.amountText} onText={(t) => set(withAmount(d, parseAmount(t), t))} />
-        </div>
+        {isNew ? (
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label="Group">
+              <select
+                className="field"
+                value={rule.group_id ?? ''}
+                onChange={(e) => {
+                  const group_id = e.target.value || null
+                  setRule({ ...rule, group_id, payer_id: me, splits: everyoneIn(L, group_id) })
+                  set({ ...d, touched: false, included: {}, ask: [me] })
+                }}
+              >
+                {Object.values(L.groups).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+                <option value="">Not in a group</option>
+              </select>
+            </Field>
+            <Field label="Usually paid by">
+              <select className="field" value={rule.payer_id} onChange={(e) => setRule({ ...rule, payer_id: e.target.value })}>
+                {people.map((id) => (
+                  <option key={id} value={id}>
+                    {person(id).full_name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-4">
+            <span>
+              <span className="block font-medium">The amount changes each time</span>
+              <span className="text-sm text-ink-3">A blank bill waits for its amount instead</span>
+            </span>
+            <Switch label="The amount changes each time" checked={!!d.ask} onChange={(on) => set({ ...d, ask: on ? [me] : null })} />
+          </div>
+        )}
+        {!d.ask && (
+          <div>
+            <span className="label">Amount</span>
+            <AmountInput text={d.amountText} onText={(t) => set(withAmount(d, parseAmount(t), t))} />
+          </div>
+        )}
 
         <div>
           <span className="label">Repeats</span>
-          <Segmented className="flex w-full" value={d.cadence} onChange={(c) => set(withCadence(d, c))} options={CADENCES.map((c) => ({ value: c.key, label: c.label }))} />
+          <Segmented className="flex w-full" value={d.cadence} onChange={(c) => set(withCadence(d, c))} options={CADENCES.map((c) => ({ value: c.key, label: SHORT[c.key] }))} />
         </div>
         {d.cadence === 'monthly' && (
           <div>
@@ -242,7 +326,7 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
               value={d.pickingDay ? 'day' : monthAnchor(d.day)}
               onChange={(a) => {
                 const next = withAnchor(d, a, now)
-                set(next)
+                set(isNew ? { ...next, name: d.name } : next)
                 if (next.pickingDay) date.current?.focus()
               }}
               options={[
@@ -262,7 +346,7 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
             value={d.date}
             onChange={(e) => {
               if (!e.target.value) return
-              const next = withDate(d, e.target.value, now)
+              const next = (isNew ? withFirstDate : withDate)(d, e.target.value, now)
               if ('problem' in next) setError(next.problem)
               else set(next)
             }}
@@ -272,16 +356,18 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
         <div>
           <span className="label">Split between</span>
           <div className="overflow-hidden rounded-lg border border-line">
-            <div className="flex flex-wrap items-center gap-3 border-b border-line p-2.5">
+            {/* With no amount there is nothing to divide exactly. */}
+            <div className={cn('flex flex-wrap items-center gap-3 border-b border-line p-2.5', d.ask && 'hidden')}>
               <Segmented size="sm" value={d.mode} onChange={setMode} options={[{ value: 'equal', label: 'Equally' }, { value: 'exact', label: 'Exact amounts' }]} />
             </div>
-            {!d.touched && MODE_WORDS[rule.split_mode] && (
+            {d.ask && !d.touched && rule.amount && rule.split_mode !== 'equal' && <p className="px-4 pt-3 text-xs text-ink-3">Split in the same proportions as before. Changing who is in makes it equal.</p>}
+            {!d.ask && !d.touched && MODE_WORDS[rule.split_mode] && (
               <p className="px-4 pt-3 text-xs text-ink-3">Split by {MODE_WORDS[rule.split_mode]}, shown here as amounts. It stays that way unless you change who is in or what they owe.</p>
             )}
             <div className="divide-y divide-line">
               {people.map((id) => {
                 const share = result.byUser[id] ?? 0
-                const on = d.touched ? d.included[id] !== false : share > 0
+                const on = d.ask ? chosen.includes(id) : d.touched ? d.included[id] !== false : share > 0
                 const label = (
                   <>
                     <Avatar id={id} size="sm" />
@@ -294,7 +380,7 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
                     </span>
                   </>
                 )
-                return d.mode === 'equal' ? (
+                return d.ask || d.mode === 'equal' ? (
                   <button
                     key={id}
                     type="button"
@@ -303,11 +389,13 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
                     className={cn('flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-2', !on && 'opacity-55')}
                     onClick={() => {
                       const t = touched(rule, d, people, L)
-                      set({ ...t, included: { ...t.included, [id]: !on } })
+                      // From what is ticked now, which exact amounts may have changed.
+                      const included = d.ask ? Object.fromEntries(people.map((p) => [p, chosen.includes(p)])) : t.included
+                      set({ ...t, mode: 'equal', included: { ...included, [id]: !on } })
                     }}
                   >
                     {label}
-                    <span className="text-sm">{on ? <Money paise={share} /> : '—'}</span>
+                    {!d.ask && <span className="text-sm">{on ? <Money paise={share} /> : '—'}</span>}
                     <Tick on={on} />
                   </button>
                 ) : (
@@ -325,14 +413,21 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
                 )
               })}
             </div>
-            <p className={cn('border-t border-line bg-surface-2/60 px-4 py-2.5 text-sm font-medium', result.valid && !issue ? 'text-good' : 'text-warn')} aria-live="polite">
+            <p className={cn(d.ask && !issue && 'hidden', 'border-t border-line bg-surface-2/60 px-4 py-2.5 text-sm font-medium', result.valid && !issue ? 'text-good' : 'text-warn')} aria-live="polite">
               {issue ? 'Cannot be added yet' : result.message}
-              <span className="num float-right font-normal text-ink-3">{result.hint || `${money(result.assigned)} of ${money(d.amountPaise)}`}</span>
+              <span className={cn('num float-right font-normal text-ink-3', d.ask && 'hidden')}>{result.hint || `${money(result.assigned)} of ${money(d.amountPaise)}`}</span>
             </p>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4">
+        {ask && (
+          <div>
+            <span className="label">Remind every morning until it is filled in</span>
+            <AskPicker people={askable} value={ask} onChange={(next) => set({ ...d, ask: next })} />
+          </div>
+        )}
+
+        <div className={cn('flex items-center justify-between gap-4', isNew && 'hidden')}>
           <span>
             <span className="block font-medium">Paused</span>
             <span className="text-sm text-ink-3">Nothing is added while it is paused</span>
@@ -340,7 +435,7 @@ function RuleSheet({ rule, reload, onClose }: { rule: RecurringRule; reload: () 
           <Switch label="Paused" checked={!d.active} onChange={(paused) => set({ ...d, active: !paused })} />
         </div>
         <p className="text-sm text-ink-2" aria-live="polite">
-          {previewOf(d, now)} {issue}
+          {previewOf({ ...d, ask }, now, askNames(ask ?? [], me, firstName, true))} {issue}
         </p>
       </div>
     </Sheet>

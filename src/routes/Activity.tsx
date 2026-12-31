@@ -30,6 +30,8 @@ const ICONS: Record<string, LucideIcon> = {
   month_summary: BarChart3,
   recurring_posted: Repeat,
   recurring_failed: TriangleAlert,
+  bill_waiting: CalendarClock,
+  bill_skipped: X,
   comment: MessageSquare,
   nudge: BellRing,
   invite_accepted: UserPlus,
@@ -48,7 +50,7 @@ export default function Activity() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('notifications')
-        .select('id, user_id, type, title, body, is_read, created_at, actor_id, group_id, expense_id')
+        .select('id, user_id, type, title, body, is_read, created_at, actor_id, group_id, expense_id, bill_id')
         .eq('user_id', me)
         .order('created_at', { ascending: false })
         .limit(60)
@@ -77,6 +79,7 @@ export default function Activity() {
   /** Most specific first: the expense, else the group, else who did it. */
   const target = (n: Notification) => {
     if (n.type === 'recurring_failed') return '/recurring'
+    if (n.bill_id) return `/bill/${n.bill_id}`
     if (n.expense_id) return `/expense/${n.expense_id}`
     if (n.group_id) return `/groups/${n.group_id}`
     if (n.actor_id && n.actor_id !== me && L.friendIds.includes(n.actor_id)) return `/friends/${n.actor_id}`

@@ -7,7 +7,7 @@ import { paidMap } from '@/domain/balances'
 import { cadenceLabel, MONTH_END, MONTH_START, repeatLabel } from '@/domain/recurring'
 import { computeSplit, deriveBlank, SPLIT_MODES, splitsPayload, type SplitResult } from '@/domain/splits'
 import { usualPeopleFor, type ExpenseTemplate } from '@/domain/templates'
-import type { Cadence, Expense, IsoDate, Item, Ledger, Paise, SplitMode, SplitPreset, Uuid } from '@/domain/types'
+import type { Bill, Cadence, Expense, IsoDate, Item, Ledger, Paise, SplitMode, SplitPreset, Uuid } from '@/domain/types'
 
 export interface FormState {
   /** Set when editing one that exists. */
@@ -40,6 +40,10 @@ export interface FormState {
   repeat: Cadence | null
   /** Monthly only: the first or last day, or null for the date's own day. */
   repeatAnchor: 'start' | 'end' | null
+  /** Who to ask for the amount from next time, when it will not be the same. */
+  ask: Uuid[] | null
+  /** The waiting bill being given its amount. */
+  bill: Uuid | null
   /** Null follows the icon. */
   category: string | null
   /** Undefined means untouched, and leaves whatever is stored alone. */
@@ -66,6 +70,8 @@ export function blankForm(me: Uuid, date: IsoDate): FormState {
     note: '',
     repeat: null,
     repeatAnchor: null,
+    ask: null,
+    bill: null,
     category: null,
     items: undefined,
   }
@@ -154,6 +160,30 @@ export function fromExpense(e: Expense, me: Uuid): FormState {
     note: e.notes ?? '',
     category: e.category && e.category !== 'general' ? e.category : null,
     items: Array.isArray(e.items) ? e.items : undefined,
+  }
+}
+
+/** A waiting bill, ready for its amount: the same people, in the same
+ *  proportions. Anybody who has left since is simply not there. */
+export function fromBill(b: Bill, L: Ledger): FormState {
+  const inIt = b.splits.map((s) => s.user_id)
+  const people = b.group_id ? groupPeople(L, b.group_id) : [...new Set([L.me, ...inIt, ...(b.payer_id ? [b.payer_id] : [])])]
+  const last = Object.fromEntries(b.splits.filter((s) => people.includes(s.user_id) && toPaise(s.amount) > 0).map((s) => [s.user_id, toPaise(s.amount)]))
+  const uneven = b.split_mode !== 'equal' && Object.keys(last).length > 0
+  return {
+    ...blankForm(L.me, b.due_on),
+    bill: b.id,
+    description: b.description,
+    emoji: b.emoji || '🧾',
+    emojiManual: true,
+    groupId: b.group_id,
+    people,
+    payerId: b.payer_id && people.includes(b.payer_id) ? b.payer_id : L.me,
+    mode: uneven ? 'percent' : 'equal',
+    percent: uneven ? asPercent(last, Object.values(last).reduce((t, v) => t + v, 0)) : {},
+    included: Object.fromEntries(people.map((id) => [id, inIt.includes(id)])),
+    note: b.notes ?? '',
+    category: b.category && b.category !== 'general' ? b.category : null,
   }
 }
 

@@ -25,6 +25,7 @@ const TOPICS: [title: string, text: string, go?: Go][] = [
   ['Typing less', 'The description suggests what you have called things before and fills in the rest. Anything entered twice becomes a one-tap button above the form. The microphone lets you say it.', () => openAdd()],
   ['Entered twice?', 'The same amount on the same day with the same people asks "Already added?" first.'],
   ['Receipts', 'Read an order screenshot into lines, tick who had what, and fees are shared by order size. Pasting the order text is exact and uploads nothing.', () => openAdd({ scan: true })],
+  ['Bills that change', 'Electricity on the 2nd? A blank bill appears that day, and the people you choose are reminded every morning until one of them adds the amount or skips it.', '/recurring'],
   ['Repeating expenses', 'Added just after midnight on the day, with a notification. A month in the name moves with it: "Rent November" becomes "Rent December".', '/recurring'],
   ['Settling up', 'Opens your UPI app with the amount filled in. Part payments are fine. Add your own UPI ID in Account so others can pay you.', '/account'],
   ['Emails, without the noise', 'Choose one a day, one a week, or one a month instead of one for every expense.', '/settings/notifications'],

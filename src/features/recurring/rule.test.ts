@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Ledger, RecurringRule } from '@/domain/types'
-import { catchUp, draftOf, draftSplit, issueFor, patchOf, previewOf, touched, withAmount, withAnchor, withDate, type RuleDraft } from './rule'
+import { askNames, catchUp, draftOf, draftSplit, issueFor, patchOf, previewOf, touched, withAmount, withAnchor, withDate, withFirstDate, whoIsIn, type RuleDraft } from './rule'
 
 const TODAY = '2026-12-22'
 const rule = (over: Partial<RecurringRule> = {}): RecurringRule => ({
@@ -39,6 +39,57 @@ describe('moving the date', () => {
   })
   it('says the next two postings', () => {
     expect(previewOf(draftOf(rule(), TODAY), TODAY)).toContain('then "January rent"')
+  })
+})
+
+describe('a bill that changes', () => {
+  const people = ['me', 'a', 'b']
+  const blank = rule({ amount: null, ask: ['a'], splits: [{ user_id: 'me', amount: '0' }, { user_id: 'a', amount: '0' }] })
+  const patch = (r: RecurringRule, d: RuleDraft) => {
+    const out = patchOf(r, d, people, L, TODAY, name)
+    if (!('patch' in out)) throw new Error(out.problem)
+    return out.patch
+  }
+  it('needs no amount, and keeps who is in it', () => {
+    const d = draftOf(blank, TODAY)
+    expect(d.amountText).toBe('')
+    expect(whoIsIn(blank, d, people)).toEqual(['me', 'a'])
+    expect(patch(blank, d)).toMatchObject({ amount: null, ask: ['a'], split_mode: 'equal', splits: [{ user_id: 'me' }, { user_id: 'a' }] })
+  })
+  it('somebody can be added without an amount to divide', () => {
+    const d = touched(blank, draftOf(blank, TODAY), people, L)
+    expect(patch(blank, { ...d, included: { ...d.included, b: true } }).splits).toHaveLength(3)
+  })
+  it('will not be saved with nobody to remind, or nobody in it', () => {
+    const d = draftOf(blank, TODAY)
+    expect(patchOf(blank, { ...d, ask: [] }, people, L, TODAY, name)).toEqual({ problem: 'Choose who to remind.' })
+    expect('problem' in patchOf(blank, { ...d, touched: true, included: { me: false, a: false, b: false } }, people, L, TODAY, name)).toBe(true)
+  })
+  it('an ordinary one switched over keeps its proportions', () => {
+    const r = rule({ split_mode: 'percent', splits: [{ user_id: 'me', amount: '100.00' }, { user_id: 'a', amount: '200.00' }] })
+    const p = patch(r, { ...draftOf(r, TODAY), ask: ['me'] })
+    expect(p.ask).toEqual(['me'])
+    expect('splits' in p || 'amount' in p).toBe(false)
+  })
+  it('switched back, it needs an amount and splits it', () => {
+    const d = { ...draftOf(blank, TODAY), ask: null }
+    expect('problem' in patchOf(blank, d, people, L, TODAY, name)).toBe(true)
+    expect(patch(blank, withAmount(d, 10000, '100'))).toMatchObject({ ask: null, amount: '100.00', splits: [{ user_id: 'me', amount: '50.00' }, { user_id: 'a', amount: '50.00' }] })
+  })
+  it('an ordinary one never mentions it', () => {
+    expect('ask' in patch(rule(), draftOf(rule(), TODAY))).toBe(false)
+  })
+  it('set up on the 1st for the 2nd, it lands on the 2nd', () => {
+    const d = draftOf(rule({ amount: null, ask: ['me'], day_of_month: null, next_run: '2027-01-01' }), '2027-01-01')
+    const second = ok(withFirstDate(d, '2027-01-02', '2027-01-01'))
+    expect([second.date, second.day]).toEqual(['2027-01-02', 2])
+    expect(ok(withFirstDate({ ...d, name: 'Electricity February' }, '2027-02-02', '2027-01-01')).name).toBe('Electricity February')
+    const end = withAnchor(d, 'end', '2027-01-01')
+    expect(ok(withFirstDate(end, '2027-02-28', '2027-01-01')).day).toBe(31)
+  })
+  it('says who is reminded', () => {
+    expect(askNames(['me', 'a'], 'me', name)).toBe('You and A')
+    expect(previewOf(draftOf(blank, TODAY), TODAY, 'you and A')).toContain('you and A will be reminded every morning')
   })
 })
 

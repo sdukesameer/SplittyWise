@@ -14,6 +14,7 @@ import { AddMembersSheet, SettleDaySheet, WhiteboardSheet } from '@/features/gro
 import { InviteSheet } from '@/features/invite/InviteSheet'
 import { groupPaybacks } from '@/domain/payments'
 import { nudge, undoSettlement } from '@/features/settle/actions'
+import { WaitingBills } from '@/features/recurring/WaitingBills'
 import { WaitingPayments } from '@/features/settle/WaitingPayments'
 import { Avatar } from '@/components/Avatar'
 import { BackBar } from '@/components/BackBar'
@@ -141,6 +142,7 @@ function GroupPage({ routeId }: { routeId: string }) {
       />
 
       <WaitingPayments groupId={gid} />
+      <WaitingBills groupId={gid} />
 
       {pane === 'expenses' && <ExpensesPane gid={gid} />}
       {pane === 'balances' && <BalancesPane gid={gid} summary={summary} me={me} />}

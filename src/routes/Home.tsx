@@ -9,6 +9,7 @@ import { money } from '@/domain/money'
 import type { Uuid } from '@/domain/types'
 import { AddFriendSheet } from '@/features/friends/AddFriendSheet'
 import { InviteSheet } from '@/features/invite/InviteSheet'
+import { WaitingBills } from '@/features/recurring/WaitingBills'
 import { WaitingPayments } from '@/features/settle/WaitingPayments'
 import { Avatar } from '@/components/Avatar'
 import { Bill, BillLine } from '@/components/Bill'
@@ -61,6 +62,7 @@ export default function Home() {
       </Bill>
 
       <WaitingPayments incomingOnly />
+      <WaitingBills />
 
       {!L.friendIds.length ? (
         <div className="card">

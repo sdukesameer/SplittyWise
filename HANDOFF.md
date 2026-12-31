@@ -1,6 +1,6 @@
 # SplittyWise: handoff
 
-For any AI assistant or developer picking this up on another computer. Last updated 2026-12-30. **Everything planned is built and live. Nothing is half done.** Read this file first. [README.md](README.md) is the full reference: setup, every feature, troubleshooting.
+For any AI assistant or developer picking this up on another computer. Last updated 2027-01-01. **Everything planned is built and live. Nothing is half done.** Read this file first. [README.md](README.md) is the full reference: setup, every feature, troubleshooting.
 
 This repository is public. Keep names, balances, tokens and descriptions of security gaps out of this file, commits, issues and pull requests.
 
@@ -9,19 +9,19 @@ This repository is public. Keep names, balances, tokens and descriptions of secu
 | | |
 |---|---|
 | **Live app** | https://splittywise.netlify.app. Every push to `main` deploys it |
-| **Code** | `sdukesameer/SplittyWise`, branch `main`. The last app change is "Close a sheet by pulling it down" |
+| **Code** | `sdukesameer/SplittyWise`, branch `main`. The last app change is "Remind people about bills whose amount changes" |
 | **Database** | Supabase project `zemclxxslmimtrskjcey`. `supabase/schema.sql` on `main` is what is live |
 | **New accounts** | Closed when last checked. The admin opens them under Admin → Access |
 
-Last checks: the app on 2026-12-30, the database and live site on 2026-12-28:
+Last checks, 2027-01-01:
 
 | What | Result |
 |---|---|
-| Unit tests, server suites | 235 passed, 6 suites passed |
-| Browser suite (`npm run test:e2e`) | 189 passed |
+| Unit tests, server suites | 246 passed, 6 suites passed |
+| Browser suite (`npm run test:e2e`) | 200 passed |
 | Database audit (`./scripts/db audit`) | 23 of 23 PASS |
-| Attack tests (`./scripts/db attack`) | 72 passed, 0 failed |
-| API tests on the live site (`./scripts/db e2e`) | 130 passed |
+| Attack tests (`./scripts/db attack`) | 75 passed, 0 failed |
+| API tests on the live site (`./scripts/db e2e`) | 134 passed |
 
 **Never checked:** a real phone, a signed-in session on the live site, a push notification or digest email actually arriving.
 
@@ -71,6 +71,8 @@ The browser suite needs Chrome. Set `CHROME_PATH` if it is not found. `scripts/d
 | The phone picks the id of a new expense or payment | When the connection drops after saving, sending it again changes nothing |
 | Offline entries belong to the person who made them | Two people can share a phone |
 | Repeating expenses are posted by the database every five minutes | They must post at midnight in India with nobody's app open. The scheduler runs in UTC, so hourly would be half an hour late |
+| A bill whose amount changes waits in `pending_bills`, not as an expense of zero | It has no amount, so it must not touch a balance. Its id becomes the expense's id, so two people filling it in make one expense |
+| Those bills are reminded about daily from 09:00, only to the people chosen | The owner's choice of daily. Midnight is no time for a phone to buzz |
 | Your settings load through `my_profile()` | Other people's rows give only what the screens show |
 | Adding people by email has hourly limits | Counted in `email_lookups`, which never stores the address |
 | One push per item, plus a Sunday summary. Email is off, daily, weekly, monthly or as it happens | The owner's choice |
@@ -86,6 +88,7 @@ The browser suite needs Chrome. Set `CHROME_PATH` if it is not found. `scripts/d
 |---|---|
 | Splits, balances, dates, rounding | `src/domain/`, with the tests beside each file |
 | The expense form | `src/features/entry/` |
+| Repeating expenses, and bills that change | `src/features/recurring/`, `src/routes/Recurring.tsx`, `src/lib/bills.ts` |
 | Settling up and confirming | `src/features/settle/` |
 | Loading, sync, offline queue | `src/lib/ledger.ts`, `src/domain/sync.ts`, `src/lib/outbox.ts`, `src/lib/once.ts` |
 | Sign-in and your settings | `src/lib/auth.tsx` |

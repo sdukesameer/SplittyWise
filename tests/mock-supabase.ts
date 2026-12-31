@@ -18,6 +18,7 @@ const MEERA = id(3)
 const KABIR = id(4)
 const FLAT = id(101)
 const GOA = id(102)
+const BILL = id(9100)
 
 const USER = { id: ME, email: 'asha@example.com', user_metadata: { full_name: 'Asha Rao' }, app_metadata: {}, aud: 'authenticated', created_at: '2026-01-01T00:00:00Z' }
 
@@ -81,6 +82,9 @@ function seed(): Record<string, Row[]> {
     ],
     recurring_expenses: [
       { id: id(n++), group_id: FLAT, payer_id: ME, amount: '36000.00', description: 'Rent', emoji: '🏠', category: 'Rent', split_mode: 'equal', splits: split(36000, flat), payers: null, notes: null, cadence: 'monthly', day_of_month: 31, next_run: day(-9), last_run: null, runs: 4, active: true, created_by: ME, last_error: null },
+    ],
+    pending_bills: [
+      { id: BILL, rule_id: null, group_id: FLAT, payer_id: RAVI, amount: null, description: 'Electricity', emoji: '💡', category: 'Bills', split_mode: 'equal', splits: split(0, flat), notes: null, due_on: day(2), ask: [ME, RAVI], created_by: ME, filled_at: null, skipped_at: null },
     ],
     expense_comments: [{ id: id(n++), expense_id: expenses[3].id, author_id: MEERA, body: 'The new plan starts on the 1st', created_at: at(1) }],
     expense_history: [],
@@ -256,6 +260,7 @@ const FUNCTIONS: Record<string, (a: Row) => any> = {
       items: a.p_items ?? null, expense_date: a.p_expense_date, created_at: new Date().toISOString(), created_by: ME, deleted_at: null, expense_splits: a.p_splits, expense_payers: a.p_payers ?? [{ user_id: a.p_payer_id, amount: a.p_amount }],
     }
     state.expenses.unshift(row)
+    state.pending_bills.filter((b) => b.id === row.id).forEach((b) => (b.filled_at = row.created_at))
     return row.id
   },
   update_expense: (a) => {
@@ -280,6 +285,10 @@ const FUNCTIONS: Record<string, (a: Row) => any> = {
   add_friend_by_email: () => ({ ok: false, error: 'not_found' }),
   create_invite: () => ({ ok: true, token: 'mocktoken' }),
   my_profile: () => structuredClone(state.profiles.find((p) => p.id === ME)),
+  skip_bill: (a) => {
+    state.pending_bills.filter((b) => b.id === a.p_id).forEach((b) => (b.skipped_at = new Date().toISOString()))
+    return { ok: true, skipped: true }
+  },
   nudge: () => ({ ok: true }),
   mark_all_notifications_read: () => state.notifications.forEach((n) => (n.is_read = true)),
   run_due_recurring: () => ({ posted: 0, failed: 0 }),

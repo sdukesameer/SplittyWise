@@ -23,7 +23,7 @@ import { Button, Field, PickerRow, Segmented, Sheet, Switch } from '@/components
 
 const LINKS = [
   { to: '/insights', label: 'Insights', hint: 'Where your money goes', icon: BarChart3 },
-  { to: '/recurring', label: 'Repeating expenses', hint: 'Rent, wifi, anything monthly', icon: Repeat },
+  { to: '/recurring', label: 'Repeating expenses', hint: 'Rent, wifi, bills that change', icon: Repeat },
   { to: '/categories', label: 'Categories and budgets', hint: 'Cap what you spend each month', icon: Tag },
   { to: '/trash', label: 'Trash', hint: 'Deleted things, kept thirty days', icon: Trash2 },
   { to: '/help', label: 'Help', hint: 'What everything does', icon: HelpCircle },

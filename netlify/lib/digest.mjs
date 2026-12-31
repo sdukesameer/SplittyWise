@@ -248,6 +248,7 @@ const VERB = {
   settlement_confirmed: (n) => 'confirmed ' + plural(n, 'a payment', 'payments'),
   settlement_declined: (n) => 'did not receive ' + plural(n, 'a payment', 'payments'),
   settlement_undone: (n) => 'undid ' + plural(n, 'a payment', 'payments'),
+  bill_skipped: (n) => 'skipped ' + plural(n, 'a bill', 'bills'),
   nudge: (n) => (n === 1 ? 'nudged you' : 'nudged you ' + n + ' times'),
   friend_added: () => 'added you as a friend',
   group_added: (n) => 'added you to ' + plural(n, 'a group', 'groups'),
@@ -257,6 +258,7 @@ const VERB = {
 const SYSTEM = {
   recurring_posted: (n) => n + ' repeating expenses were added automatically',
   recurring_failed: (n) => n + ' repeating expenses could not be added',
+  bill_waiting: (n) => n + ' reminders of bills waiting for an amount',
   settle_reminder: (n) => n + ' settle-up reminders',
   account_created: (n) => n + ' new accounts',
 };

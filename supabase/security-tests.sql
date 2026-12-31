@@ -269,6 +269,32 @@ begin
   end;
 
   begin
+    perform sw.remind_bills(null);
+    out := out || 'FAIL - a user could remind everybody about their bills' || E'\n';
+  exception when others then
+    out := out || 'PASS - reminding everybody about bills is out of reach' || E'\n';
+  end;
+
+  begin
+    insert into public.pending_bills (description, splits, due_on, ask, created_by)
+    values ('attack', '[]', current_date, array[attacker], attacker);
+    out := out || 'FAIL - a user wrote a waiting bill directly' || E'\n';
+  exception when others then
+    out := out || 'PASS - a waiting bill cannot be written directly' || E'\n';
+  end;
+
+  begin
+    insert into public.recurring_expenses
+      (payer_id, description, splits, cadence, next_run, created_by, ask)
+    values (attacker, 'attack', '[]', 'monthly', current_date, attacker,
+            array['00000000-0000-0000-0000-000000000000'::uuid]);
+    out := out || 'FAIL - a stranger could be reminded every day' || E'\n';
+  exception when others then
+    out := out || format('%s - only friends or group members can be reminded',
+      case when SQLERRM like '%remind yourself or a friend%' then 'PASS' else 'FAIL' end) || E'\n';
+  end;
+
+  begin
     perform sw.user_net('00000000-0000-0000-0000-000000000000'::uuid);
     out := out || 'FAIL - a user could read anybody''s overall position' || E'\n';
   exception when others then

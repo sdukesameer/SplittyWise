@@ -38,6 +38,8 @@ const KINDS: { title: string; rows: [key: string, label: string][] }[] = [
       ['comment', 'Comments'],
       ['recurring_posted', 'A repeating one is added'],
       ['recurring_failed', 'A repeating one could not be added'],
+      ['bill_waiting', 'A bill is waiting for its amount'],
+      ['bill_skipped', 'A bill is skipped'],
     ],
   },
   {

@@ -72,7 +72,7 @@ console.log('\n--- columns ---');
 const badColumns = [];
 const constants = Object.fromEntries([...app.matchAll(/const (\w*COLUMNS)\s*=\s*((?:\s*'[^']*'\s*\+?)+)/g)]
   .map((m) => [m[1], [...m[2].matchAll(/'([^']*)'/g)].map((x) => x[1]).join('')]));
-const COLUMNS_IN = { EXPENSE_COLUMNS: 'expenses', COLUMNS: 'recurring_expenses' };
+const COLUMNS_IN = { EXPENSE_COLUMNS: 'expenses', COLUMNS: 'recurring_expenses', BILL_COLUMNS: 'pending_bills' };
 const outer = (list) => list.replace(/\w+\([^)]*\)/g, '').split(',').map((c) => c.trim()).filter((c) => c && c !== '*');
 for (const [name, list] of Object.entries(constants)) {
   if (!COLUMNS_IN[name]) badColumns.push('unknown list ' + name);
@@ -93,7 +93,7 @@ check('every profile column the app reads comes from my_profile()', wanted.lengt
 
 console.log('\n--- notifications ---');
 const settings = files[join('src', 'features', 'notifications', 'NotificationSettings.tsx')];
-const emitted = new Set([...schema.matchAll(/when '(\w+)' then/g)].map((m) => m[1]).filter((t) => /^(expense_|settle|comment|nudge|friend_|group_|recurring_|month_)/.test(t)));
+const emitted = new Set([...schema.matchAll(/when '(\w+)' then/g)].map((m) => m[1]).filter((t) => /^(expense_|settle|comment|nudge|friend_|group_|recurring_|bill_|month_)/.test(t)));
 check('every kind the schema switches on can be turned off', [...emitted].filter((t) => !settings.includes(`'${t}'`)));
 
 console.log('\n--- the deploy ---');

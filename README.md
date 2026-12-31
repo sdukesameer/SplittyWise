@@ -204,7 +204,7 @@ Where each kind of test lives:
 | `tests/server-wiring.test.mjs` | The app against `schema.sql`: every function, argument, column and grant the client relies on exists |
 | `tests/ui-e2e.mjs` | The built app in Chrome under the production security policy: signing in, adding online and offline, settings, every page on desktop and phone |
 
-The whole database is one file: `supabase/schema.sql` — 25 tables, 48
+The whole database is one file: `supabase/schema.sql` — 26 tables, 49
 row-level-security policies, a private `sw` schema of helpers, and the
 triggers and indexes they need. It is written to be re-run: applying it twice is
 the same as applying it once.
@@ -318,7 +318,7 @@ select table_name from information_schema.tables
 where table_schema = 'public' order by table_name;
 ```
 
-Expect exactly these twenty-five:
+Expect exactly these twenty-six:
 
 ```
 allowed_emails        groups
@@ -334,6 +334,7 @@ expense_splits        split_presets
 expenses              test_signup_passes
 friendships           user_categories
 group_members         notification_log
+pending_bills
 ```
 
 The last five of those alphabetically — `admin_audit`, `allowed_emails`,
@@ -801,6 +802,26 @@ A rule that cannot post — somebody on it has left the group, say — is rolled
 back on its own, keeps the reason on the rule (shown on its row), and tells its
 owner **once**. Every other rule still posts. It is tried again on every run,
 and an edit to the rule clears the reason.
+
+#### Bills whose amount changes
+
+Electricity is due on the 2nd, but never for the same amount. Under **Repeating
+expenses → Add a bill that changes** (or **Next amount → It changes each time**
+when adding one that repeats), choose who to remind. On its day a blank bill
+appears in `pending_bills`, on Home and in the group. It is not an expense, so
+it moves nobody's balance.
+
+Everybody chosen gets a `bill_waiting` notification that day and every day
+after, from **09:00** local time, until one of them adds the amount or skips it.
+Each reminder replaces the one before. Tapping it opens the form with only the
+amount left to type.
+
+The bill's id becomes the expense's id, and a trigger on `expenses` closes the
+bill in the same transaction, so two people filling it in at once still make
+one expense: the second is told who was first. Anybody in the group may fill it
+in; only the people asked, and whoever set it up, may skip it. In a group anyone
+there can be asked. Outside one, only somebody who is friends with everybody on
+the bill, because nobody can add an expense for people they do not know.
 
 The app still calls `run_due_recurring()` at launch, for the caller's own rules
 only, so a project without `pg_cron` keeps working; the console shows whether

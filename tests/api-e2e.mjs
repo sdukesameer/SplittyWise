@@ -593,6 +593,26 @@ try {
   ok('and reports what failed as well as what posted',
     due.ok && due.body && typeof due.body.failed === 'number', due.body);
 
+  // A bill whose amount changes: left blank, filled in once, by whoever is asked.
+  const indiaToday = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const billRule = await A.api.insert('recurring_expenses', {
+    group_id: gid, payer_id: A.id, description: 'E2E Electricity', cadence: 'monthly', day_of_month: 2,
+    next_run: indiaToday, created_by: A.id, ask: [B.id], splits: [{ user_id: A.id, amount: '0' }, { user_id: B.id, amount: '0' }],
+  });
+  ok('a bill can be set up with no amount', billRule.ok, billRule.body);
+  await A.api.rpc('run_due_recurring');
+  const waiting = await B.api.select('pending_bills?description=eq.E2E%20Electricity&select=id,amount,ask');
+  const bill = Array.isArray(waiting.body) ? waiting.body[0] : null;
+  ok('on its day it waits, blank, where the person asked can see it', !!bill && bill.amount === null, waiting.body);
+  const fillIn = (who, amount) => who.api.rpc('create_expense', {
+    p_id: bill?.id, p_amount: amount, p_description: 'E2E Electricity', p_group_id: gid, p_payer_id: A.id,
+    p_splits: [{ user_id: A.id, amount: amount / 2 }, { user_id: B.id, amount: amount / 2 }],
+  });
+  const filled = await fillIn(B, 1200);
+  ok('they can give it its amount', filled.ok && filled.body === bill?.id, filled.body);
+  const late = await fillIn(A, 900);
+  ok('and nobody can give it another', !late.ok && /already added/.test(JSON.stringify(late.body)), late.body);
+
   // The cron entry point posts every account's rules as their owners, so no
   // client may reach it.
   const recReach = await A.api.rpc('cron_recurring');

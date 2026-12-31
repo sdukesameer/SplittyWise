@@ -1839,6 +1839,236 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
+--  Bills whose amount is not known yet
+--
+--  Electricity is due on the 2nd, but the figure is different every month. A
+--  rule with `ask` set does not post an expense on its day. It leaves a blank
+--  bill in pending_bills, and the people in `ask` are reminded every morning
+--  until one of them adds the amount or skips it.
+--
+--  A blank bill is not an expense: it has no amount, so it can move nobody's
+--  balance. It becomes one when somebody saves the form, through the ordinary
+--  create_expense() with the bill's own id as p_id. The trigger below closes
+--  the bill in that same transaction, so two people filling it in at once, or
+--  one phone sending it twice, still make one expense.
+-- ---------------------------------------------------------------------------
+
+-- Who is asked for the amount. Null is an ordinary rule with a fixed amount.
+alter table public.recurring_expenses add column if not exists ask uuid[];
+-- A bill may have no amount at all. When it has one, it is last time's, and
+-- only its proportions are used.
+alter table public.recurring_expenses alter column amount drop not null;
+alter table public.recurring_expenses drop constraint if exists recurring_amount_or_ask;
+alter table public.recurring_expenses add constraint recurring_amount_or_ask
+  check (case when ask is null then amount is not null
+              else cardinality(ask) between 1 and 20 end);
+
+create table if not exists public.pending_bills (
+  -- Becomes the expense's id once it is filled in.
+  id           uuid primary key default gen_random_uuid(),
+  -- A bill already waiting outlives its rule, as posted expenses do.
+  rule_id      uuid references public.recurring_expenses(id) on delete set null,
+  group_id     uuid references public.groups(id) on delete cascade,
+  payer_id     uuid references public.profiles(id) on delete set null,
+  amount       numeric(12,2),
+  description  text not null,
+  emoji        text not null default '🧾',
+  category     text not null default 'general',
+  split_mode   text not null default 'equal',
+  splits       jsonb not null,
+  notes        text,
+  due_on       date not null,
+  ask          uuid[] not null,
+  created_by   uuid not null references public.profiles(id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  -- One of these two, once it is no longer waiting.
+  filled_at    timestamptz,
+  skipped_at   timestamptz,
+  closed_by    uuid references public.profiles(id) on delete set null,
+  constraint pending_bills_one_a_day unique (rule_id, due_on)
+);
+create index if not exists idx_pending_bills_open    on public.pending_bills(due_on)
+  where filled_at is null and skipped_at is null;
+create index if not exists idx_pending_bills_group   on public.pending_bills(group_id);
+create index if not exists idx_pending_bills_creator on public.pending_bills(created_by);
+create index if not exists idx_pending_bills_payer   on public.pending_bills(payer_id);
+create index if not exists idx_pending_bills_closer  on public.pending_bills(closed_by);
+
+-- Which bill a reminder is about, so tapping it opens the right form.
+alter table public.notifications add column if not exists bill_id uuid
+  references public.pending_bills(id) on delete cascade;
+create index if not exists idx_notifications_bill on public.notifications(bill_id)
+  where bill_id is not null;
+
+-- Whether somebody may see a bill and fill it in: its group, or without a
+-- group whoever set it up, pays for it or is asked about it.
+create or replace function sw.can_see_bill(b public.pending_bills, uid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select case when b.group_id is not null then sw.is_group_member(b.group_id, uid)
+              else uid = b.created_by or uid = b.payer_id or uid = any(b.ask) end;
+$$;
+
+-- Whether they could also save it as an expense. Without a group,
+-- create_expense() wants a friend of everybody on it, and friends part.
+create or replace function sw.can_fill_bill(b public.pending_bills, uid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select sw.can_see_bill(b, uid) and (b.group_id is not null or not exists (
+    select 1 from (
+      select (x->>'user_id')::uuid as u from jsonb_array_elements(b.splits) x
+      union select b.payer_id
+      union select b.created_by
+    ) everyone
+    where u <> uid and not sw.are_friends(uid, u)));
+$$;
+
+-- Read only. The jobs, create_expense() and skip_bill() do the writing.
+alter table public.pending_bills enable row level security;
+revoke all on public.pending_bills from anon, authenticated;
+grant select on public.pending_bills to authenticated;
+drop policy if exists pending_bills_select on public.pending_bills;
+create policy pending_bills_select on public.pending_bills
+  for select to authenticated
+  using (
+    (group_id is not null and sw.is_group_member(group_id, (select auth.uid())))
+    or (group_id is null and (select auth.uid()) in (created_by, payer_id))
+    or (group_id is null and (select auth.uid()) = any(ask))
+  );
+
+create or replace function public.fill_pending_bill()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  b   public.pending_bills;
+  me  uuid := auth.uid();
+  who text;
+begin
+  select * into b from public.pending_bills where id = new.id for update;
+  if not found then return new; end if;
+
+  if me is null or not sw.can_see_bill(b, me) then
+    raise exception 'Could not save that expense. Try again.';
+  end if;
+  if b.filled_at is not null then
+    -- The same phone sending it twice: create_expense() knows what to do.
+    if b.closed_by = me then return new; end if;
+    select full_name into who from public.profiles where id = b.closed_by;
+    raise exception '% already added the amount for "%"', coalesce(who, 'Somebody'), b.description;
+  end if;
+
+  update public.pending_bills
+  set filled_at = now(), skipped_at = null, closed_by = me where id = b.id;
+  -- Nobody needs the reminder now, nor a digest that repeats it.
+  delete from public.notifications where bill_id = b.id;
+  return new;
+end $$;
+drop trigger if exists on_expense_fill_bill on public.expenses;
+create trigger on_expense_fill_bill
+  before insert on public.expenses
+  for each row execute function public.fill_pending_bill();
+
+-- No bill this time. The others who were being asked are told who said so.
+create or replace function public.skip_bill(p_id uuid)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  me    uuid := auth.uid();
+  b     public.pending_bills;
+  who   text;
+begin
+  if me is null then raise exception 'Not authenticated'; end if;
+  select * into b from public.pending_bills where id = p_id for update;
+  if not found or not sw.can_see_bill(b, me)
+     or not (me = b.created_by or me = any(b.ask)) then
+    raise exception 'Only the people asked about this bill can skip it.';
+  end if;
+  if b.filled_at is not null or b.skipped_at is not null then
+    return json_build_object('ok', true, 'skipped', false);
+  end if;
+
+  update public.pending_bills set skipped_at = now(), closed_by = me where id = b.id;
+  delete from public.notifications where bill_id = b.id;
+
+  select full_name into who from public.profiles where id = me;
+  insert into public.notifications (user_id, actor_id, type, title, body, group_id)
+  select p.id, me, 'bill_skipped', who || ' skipped "' || b.description || '"',
+         'Due ' || to_char(b.due_on, 'FMDD Mon') || ' · Nothing was added',
+         b.group_id
+  from public.profiles p
+  where (p.id = b.created_by or p.id = any(b.ask)) and p.id <> me
+    and sw.can_see_bill(b, p.id);
+  return json_build_object('ok', true, 'skipped', true);
+end $$;
+
+-- Changing who is asked changes it for a bill already waiting too.
+create or replace function public.follow_rule_ask()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.pending_bills set ask = new.ask
+  where rule_id = new.id and filled_at is null and skipped_at is null;
+  return null;
+end $$;
+drop trigger if exists on_recurring_ask_changed on public.recurring_expenses;
+create trigger on_recurring_ask_changed
+  after update on public.recurring_expenses
+  for each row when (new.ask is not null and new.ask is distinct from old.ask)
+  execute function public.follow_rule_ask();
+
+-- One reminder per person per waiting bill per local day, from nine in the
+-- morning: the bill itself appears at midnight, which is no time for a phone
+-- to buzz. Yesterday's reminder is replaced, so the bell holds one, not ten.
+create or replace function sw.remind_bills(only_user uuid default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare
+  tz     text := coalesce((select value->>'tz' from public.app_settings
+                           where key = 'timezone'), 'Asia/Kolkata');
+  today  date := sw.local_today();
+  r      record;
+  late   int;
+  made   int := 0;
+begin
+  if extract(hour from now() at time zone tz)::int < 9 then return 0; end if;
+
+  -- The cron job and somebody opening the app at the same moment must not
+  -- both remind them.
+  perform pg_advisory_xact_lock(hashtext('splittywise.remind_bills'));
+
+  for r in
+    select b.id, b.description, b.due_on, b.group_id, g.name as gname, p.id as uid
+    from public.pending_bills b
+    left join public.groups g on g.id = b.group_id
+    join public.profiles p on p.id = any(b.ask)
+      -- Nobody asked can answer any more: its owner is asked instead.
+      or (p.id = b.created_by and not exists (
+            select 1 from unnest(b.ask) a where sw.can_fill_bill(b, a)))
+    where b.filled_at is null and b.skipped_at is null and b.due_on <= today
+      and (only_user is null or p.id = only_user)
+      and (p.id = b.created_by or sw.can_fill_bill(b, p.id))
+      and sw.can_see_bill(b, p.id)
+      and not exists (
+        select 1 from public.notifications n
+        where n.bill_id = b.id and n.user_id = p.id
+          and (n.created_at at time zone tz)::date = today)
+    -- One being filled in or skipped this moment needs no reminder, and
+    -- waiting for it could end in a deadlock.
+    for update of b skip locked
+  loop
+    late := today - r.due_on;
+    delete from public.notifications where bill_id = r.id and user_id = r.uid;
+    insert into public.notifications (user_id, actor_id, type, title, body, group_id, bill_id)
+    values (r.uid, null, 'bill_waiting',
+      'How much was "' || r.description || '"?',
+      -- The day count also keeps each morning's email different from the last,
+      -- or notify-email would drop it as a repeat.
+      case when late = 0 then 'Due today'
+           else 'Due ' || to_char(r.due_on, 'FMDD Mon') || ', ' ||
+                case when late = 1 then 'yesterday' else late || ' days ago' end end ||
+        coalesce(' · in ' || r.gname, '') ||
+        ' · Add the amount or skip it, and the reminders stop',
+      r.group_id, r.id);
+    made := made + 1;
+  end loop;
+  return made;
+end $$;
+
+-- ---------------------------------------------------------------------------
 --  Posting what has come due
 --
 --  One function, called two ways — the same pattern as the reminders:
@@ -1892,6 +2122,8 @@ declare
   r         public.recurring_expenses;
   posted    int := 0;
   failed    int := 0;
+  blank     int := 0;
+  made      int;
   guard     int;
   due_on    date;
   shift_by  int;
@@ -1925,20 +2157,47 @@ begin
       -- A rule dormant for months would otherwise post a burst of back-dated
       -- expenses; cap the catch-up at a year's worth per launch.
       guard := 0;
+      made := 0;
       while r.next_run <= today and guard < 60 loop
-        eid := public.create_expense(
-          p_amount       => r.amount,
-          p_description  => r.description,
-          p_splits       => r.splits,
-          p_payer_id     => r.payer_id,
-          p_group_id     => r.group_id,
-          p_emoji        => r.emoji,
-          p_category     => r.category,
-          p_split_mode   => r.split_mode,
-          p_expense_date => r.next_run,
-          p_notes        => r.notes,
-          p_payers       => r.payers
-        );
+        if r.ask is not null then
+          -- No amount yet: leave it blank for the people asked to fill in.
+          if r.group_id is not null and not sw.is_group_member(r.group_id, r.created_by) then
+            raise exception 'You are not a member of this group';
+          end if;
+          -- create_expense() stops an ordinary rule once friends part. Nobody
+          -- is to be reminded by somebody they are no longer friends with.
+          if r.group_id is null and exists (
+            select 1 from (
+              select (x->>'user_id')::uuid as u from jsonb_array_elements(r.splits) x
+              union select r.payer_id
+              union select unnest(r.ask)
+            ) everyone
+            where u <> r.created_by and not sw.are_friends(r.created_by, u)
+          ) then
+            raise exception 'Somebody on this bill is no longer one of your friends';
+          end if;
+          insert into public.pending_bills
+            (rule_id, group_id, payer_id, amount, description, emoji, category,
+             split_mode, splits, notes, due_on, ask, created_by)
+          values (r.id, r.group_id, r.payer_id, r.amount, trim(r.description), r.emoji, r.category,
+             r.split_mode, r.splits, r.notes, r.next_run, r.ask, r.created_by)
+          on conflict on constraint pending_bills_one_a_day do nothing;
+          if found then made := made + 1; end if;
+        else
+          eid := public.create_expense(
+            p_amount       => r.amount,
+            p_description  => r.description,
+            p_splits       => r.splits,
+            p_payer_id     => r.payer_id,
+            p_group_id     => r.group_id,
+            p_emoji        => r.emoji,
+            p_category     => r.category,
+            p_split_mode   => r.split_mode,
+            p_expense_date => r.next_run,
+            p_notes        => r.notes,
+            p_payers       => r.payers
+          );
+        end if;
         guard := guard + 1;
         posted_as := r.description;
 
@@ -1961,6 +2220,9 @@ begin
         if shift_by <> 0 then
           r.description := sw.shift_month_words(r.description, shift_by);
         end if;
+
+        -- A blank bill is announced by its first reminder, in the morning.
+        continue when r.ask is not null;
 
         -- Its owner hears about it. create_expense() wrote their own copy
         -- already read — by its lights they had just done this themselves,
@@ -1992,7 +2254,7 @@ begin
           runs = runs + guard,
           last_error = null
       where id = r.id;
-      posted := posted + guard;
+      if r.ask is null then posted := posted + guard; else blank := blank + made; end if;
 
     exception when others then
       err := sqlerrm;
@@ -2017,7 +2279,7 @@ begin
     perform set_config('request.jwt.claim.sub', coalesce(claim_sub, ''), true);
   end if;
 
-  return json_build_object('ok', true, 'posted', posted, 'failed', failed);
+  return json_build_object('ok', true, 'posted', posted, 'failed', failed, 'blank', blank);
 end $$;
 
 -- At launch: the caller's own rules only, so opening the app cannot post
@@ -2025,17 +2287,22 @@ end $$;
 create or replace function public.run_due_recurring()
 returns json language plpgsql security definer set search_path = public as $$
 declare
-  me uuid := auth.uid();
+  me  uuid := auth.uid();
+  res json;
 begin
   if me is null then raise exception 'Not authenticated'; end if;
-  return sw.post_due_recurring(me);
+  res := sw.post_due_recurring(me);
+  perform sw.remind_bills(me);
+  return res;
 end $$;
 
 -- What pg_cron calls, for everybody. Granted to nobody: see section 13.
 create or replace function public.cron_recurring()
 returns int language plpgsql security definer set search_path = public as $$
+declare n int := (sw.post_due_recurring(null)->>'posted')::int;
 begin
-  return (sw.post_due_recurring(null)->>'posted')::int;
+  perform sw.remind_bills(null);
+  return n;
 end $$;
 
 -- ============================================================================
@@ -3416,6 +3683,9 @@ begin
   update public.recurring_expenses
      set category = new_nm
    where created_by = me and category = old_nm;
+  update public.pending_bills
+     set category = new_nm
+   where created_by = me and category = old_nm and filled_at is null;
 
   return jsonb_build_object('ok', true, 'expenses', moved, 'name', new_nm);
 end $$;
@@ -4673,9 +4943,42 @@ create trigger on_member_left_close_invites
 
 create or replace function public.check_recurring_people()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare me uuid := auth.uid();
+declare
+  me   uuid := auth.uid();
+  a    uuid;
+  who  text;
 begin
   if me is null then return new; end if;
+
+  -- Whoever is asked has to be able to answer. In a group that is a member;
+  -- without one, create_expense() lets somebody add only their own friends,
+  -- so they must know everybody on the bill.
+  if new.ask is not null and (tg_op = 'INSERT' or new.ask is distinct from old.ask
+      or new.group_id is distinct from old.group_id or new.splits is distinct from old.splits
+      or new.payer_id is distinct from old.payer_id) then
+    foreach a in array new.ask loop
+      if new.group_id is not null then
+        if a is null or not sw.is_group_member(new.group_id, a) then
+          raise exception 'Everybody you remind must be in the group';
+        end if;
+      else
+        if a is null or (a <> me and not sw.are_friends(me, a)) then
+          raise exception 'You can only remind yourself or a friend';
+        end if;
+        if exists (
+          select 1 from (
+            select (x->>'user_id')::uuid as u from jsonb_array_elements(new.splits) x
+            union select new.payer_id
+          ) everyone
+          where u <> a and not sw.are_friends(a, u)
+        ) then
+          select full_name into who from public.profiles where id = a;
+          raise exception '% is not friends with everybody on this bill, so they could not add it. Put it in a group, or remind somebody else.', who;
+        end if;
+      end if;
+    end loop;
+  end if;
+
   if tg_op = 'UPDATE' then
     if new.payer_id = old.payer_id
        and (new.group_id is null or new.group_id is not distinct from old.group_id) then
@@ -4792,6 +5095,7 @@ grant execute on function public.create_invite(uuid)                    to authe
 grant execute on function public.redeem_invite(text)                    to authenticated;
 grant execute on function public.nudge(uuid, uuid, numeric)              to authenticated;
 grant execute on function public.run_due_recurring()                     to authenticated;
+grant execute on function public.skip_bill(uuid)                         to authenticated;
 grant execute on function public.run_due_settle_reminders()              to authenticated;
 grant execute on function public.run_due_month_summary()                 to authenticated;
 grant execute on function public.set_expense_deleted(uuid, boolean)      to authenticated;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Expense, Ledger } from '@/domain/types'
+import type { Bill, Expense, Ledger } from '@/domain/types'
 import type { ExpenseTemplate } from '@/domain/templates'
-import { asPercent, blankForm, fromExpense, splitOf, toArgs, withFigure, withFriends, withGroup, withMode, withPayers, withPreset, withSuggestion, withTemplate } from './form'
+import { asPercent, blankForm, fromBill, fromExpense, splitOf, toArgs, withFigure, withFriends, withGroup, withMode, withPayers, withPreset, withSuggestion, withTemplate } from './form'
 
 const expense = (over: Partial<Expense>): Expense => ({
   id: 'e1', group_id: null, payer_id: 'me', amount: '90.00', description: 'Dinner', emoji: '🍕', category: 'Food', split_mode: 'equal',
@@ -24,6 +24,31 @@ describe('choosing who', () => {
   })
   it('puts the payer back to me when the payer is no longer involved', () => {
     expect(withFriends({ ...start(), payerId: 'a' }, L, ['b']).payerId).toBe('me')
+  })
+})
+
+describe('a waiting bill', () => {
+  const bill = (over: Partial<Bill> = {}): Bill => ({
+    id: 'bill', rule_id: 'r', group_id: 'g', payer_id: 'a', amount: null, description: 'Electricity', emoji: '💡', category: 'Bills', split_mode: 'equal',
+    splits: [{ user_id: 'me', amount: '0' }, { user_id: 'a', amount: '0' }], notes: null, due_on: '2026-12-02', ask: ['me'], created_by: 'a', ...over,
+  })
+  it('opens with everything but the amount', () => {
+    const f = fromBill(bill(), L)
+    expect([f.bill, f.date, f.payerId, f.groupId, f.amountPaise]).toEqual(['bill', '2026-12-02', 'a', 'g', 0])
+    expect(splitOf({ ...f, amountPaise: 9000 }, L).byUser).toMatchObject({ me: 4500, a: 4500 })
+    expect(splitOf({ ...f, amountPaise: 9000 }, L).byUser.b ?? 0).toBe(0)
+  })
+  it('keeps uneven proportions at the new amount', () => {
+    const f = fromBill(bill({ amount: '300.00', split_mode: 'exact', splits: [{ user_id: 'me', amount: '100.00' }, { user_id: 'a', amount: '200.00' }] }), L)
+    const { byUser, valid } = splitOf({ ...f, amountPaise: 60000 }, L)
+    expect(valid).toBe(true)
+    expect(Math.abs(byUser.me - 20000)).toBeLessThan(10)
+    expect(byUser.me + byUser.a).toBe(60000)
+  })
+  it('leaves out somebody who has left, the payer included', () => {
+    const f = fromBill(bill({ payer_id: 'gone', splits: [{ user_id: 'me', amount: '0' }, { user_id: 'gone', amount: '0' }] }), L)
+    expect(f.payerId).toBe('me')
+    expect(f.people).not.toContain('gone')
   })
 })
 

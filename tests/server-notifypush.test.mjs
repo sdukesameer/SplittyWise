@@ -308,6 +308,14 @@ const post = (record, { secret = 'shh', type = 'INSERT' } = {}) => new Request(
     msg.url, '/recurring');
 }
 {
+  const seen = world();
+  await notify(post({ ...NOTIF, type: 'bill_waiting', actor_id: null, expense_id: null, bill_id: 'b-1',
+    title: 'How much was "Electricity"?', body: 'Due today · in Flat 4B' }));
+  const msg = JSON.parse(decrypt(seen.pushes.find((x) => x.url.endsWith('/good')).body, good));
+  check('a bill waiting opens its form, and replaces yesterday\'s reminder',
+    [msg.url, msg.tag, msg.renotify], ['/bill/b-1', 'bill-b-1', true]);
+}
+{
   const seen = world({ prefs: { recurring_posted: false } });
   await notify(post({ ...NOTIF, type: 'recurring_posted', actor_id: null }));
   check('and can be muted like any other type', seen.pushes.length, 0);

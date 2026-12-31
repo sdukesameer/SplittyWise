@@ -92,6 +92,8 @@ export interface Expense {
   v?: number
   /** Queued on this device while offline, not yet on the server. */
   pending?: boolean
+  /** The waiting bill this queued one answers. */
+  fills?: Uuid
 }
 
 export interface Settlement {
@@ -116,7 +118,8 @@ export interface RecurringRule {
   id: Uuid
   group_id: Uuid | null
   payer_id: Uuid
-  amount: string
+  /** Null when it was never known: see `ask`. */
+  amount: string | null
   description: string
   emoji: string | null
   category: string | null
@@ -132,6 +135,27 @@ export interface RecurringRule {
   active: boolean
   created_by: Uuid
   last_error: string | null
+  /** The amount changes each time: these people are asked for it. */
+  ask?: Uuid[] | null
+}
+
+/** One occurrence of such a rule, waiting for its amount. Its id becomes the expense's. */
+export interface Bill {
+  id: Uuid
+  rule_id: Uuid | null
+  group_id: Uuid | null
+  payer_id: Uuid | null
+  /** Last time's, kept only for its proportions. */
+  amount: string | null
+  description: string
+  emoji: string
+  category: string
+  split_mode: SplitMode
+  splits: ShareRow[]
+  notes: string | null
+  due_on: IsoDate
+  ask: Uuid[]
+  created_by: Uuid
 }
 
 export interface UserCategory {
@@ -168,6 +192,7 @@ export interface Notification {
   body: string | null
   group_id: Uuid | null
   expense_id: Uuid | null
+  bill_id?: Uuid | null
   is_read: boolean
   created_at: string
 }
